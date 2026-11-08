@@ -1,0 +1,30 @@
+# Firmware build output
+firmware/build/
+
+# KiCad lock files, backups, local history and per-user settings
+~*.lck
+*.kicad_prl
+*-backups/
+.history/
+_autosave-*
+\#auto_saved_files#
+*.kicad_pcb-bak
+*.kicad_sch-bak
+*.bak
+fp-info-cache
+
+# Freerouting files and check reports (build.ps1 deletes them)
+*.dsn
+*.ses
+*.rpt
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Editors and OS
+.idea/
+.vscode/
+Thumbs.db
+desktop.ini
+.DS_Store

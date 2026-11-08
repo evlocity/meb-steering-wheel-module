@@ -1,0 +1,46 @@
+Hey @Vol-4er , I captured the LIN traffic using my LIN slave sniffer, and I've attached the file here.
+
+I tried my best to keep the data as-is, but I did insert \n characters after the 0x55 byte so you can easily see the frames.
+
+I tried to press each button 3 times in a specific order, so it would be easier to find them in the copious traffic. I accidentally only pressed the "following distance" button twice, and I pressed the "voice command" button 4 times so it would stop listening :)
+
+I pressed them in the following order:
+Code:
+- - -  (CF frame - 0x84)
++ + +  (CF frame - 0x82)
+Distance Distance (CF frame - 0xB0 - 2 presses)
+RES RES RES  (CF frame - 0x88)
+SET SET SET  (CF frame - 0x81)
+0/1 0/1 0/1  (???)
+TA TA TA   (??? seems to change CF frame from CF XX XX 80 2A --> CF XX XX 80 6A)
+Vol- Vol- Vol-  (8E frame - 0x11)
+Vol+ Vol+ Vol+  (8E frame - 0x10)
+Voice Voice Voice Voice  (8E frame - 0x19 - 4 presses )
+View View View  (8E frame - 0x23)
+Up Up Up  (8E frame - 0x04)
+Down Down Down  (8E frame - 0x05)
+MenuL MenuL MenuL  (8E frame - 0x03)
+MenuR MenuR MenuR  (8E frame - 0x02)
+OK OK OK  (8E frame - 0x07)
+Heat Heat Heat  (8E frame - 0x25)
+|< |< |<  (8E frame - 0x16)
+>| >| >|  (8E frame - 0x15)
+You can also see the periodic keep-alive 0x0D packets:
+0D 64 7F E4 3F EA and 0D 64 7F 64 3F 6B.
+
+You can grep through the data for the button presses by looking for the patterns.
+
+For frame 8E, the button press is the 2nd byte after the 0x8E. The first byte is an incrementing count.
+ie. 8E xx 16 00 01 A0 00 00 00 yy 00 where 8E is the frame ID, xx is the incrementing count and yy is a decrementing count.
+
+For frame CF, the button press is the 3rd byte after the 0xCF. The first byte after the CF is unknown, the 2nd is an incrementing count.
+
+ie. CF ?? xx 80 2A 00 00 00 00 yy, where the final yy is the checksum byte.
+
+80 is the standard state when no button is being pressed. Button-pressed states are 84, 82, B0, 88 and 81.
+
+The 4th byte after the CF seems to be the state of the cruise control mode.
+
+These states seem to be 2A, 6A and 10.
+
+Hope this helps a bit!

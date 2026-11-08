@@ -1,0 +1,351 @@
+# ID.3 / ID.4 physical-button backlight adapter (LIN sniffer + light-frame rewriter)
+
+A small board spliced into the **LIN wire** between the car (clock spring) and the
+retrofitted MQB physical button set (J453, e.g. `3G0 959 442 S/AF`). It is
+transparent for all LIN traffic except one frame: the **`0x0D` light frame**, which
+it rewrites into the format the MQB buttons expect. Because it only rewrites frames
+the car actually sends, the backlight is on exactly while LIN traffic flows and
+goes dark when the bus sleeps.
+
+It also has a **sniff-only mode** (bypass closed, adapter only listens and logs over
+USB) for the first bring-up in the car.
+
+Source: [vwidtalk.com thread "I have real steering wheel buttons"](https://www.vwidtalk.com/threads/i-have-real-steering-wheel-buttons.18466/), pages 1–13, plus waldo22's raw capture [`capture2.txt`](capture2.txt) (p10).
+
+---
+
+## 1. What the thread established
+
+| Fact | Source (author, page) |
+|---|---|
+| MQB buttons (3G0/571/30D) talk **LIN only**; ID capacitive buttons (1EA 959 442 H/J) use LIN + CAN. CAN pins must be disconnected on the MQB set or the horn sounds. | waldo22 p1/p4, Valor p6 |
+| Button MCU: NXP S912ZVL64F0MLF (S12Z, built-in LIN phy), flash/EEPROM secured. LEDs on PT0/PT1 (PWM). Firmware not dumpable so far. | Valor p4, p10 |
+| 6-pin main connector T6ah (ID.4): `GND, KL30a, LIN, CAN-H, CAN-L, SIG`. Atlas T6aq has CAN pins unconnected. | Vol-4er p5 |
+| **LIN master is the gateway J533 (ICAS1)**, LIN2 T40a/33, 1 kΩ master pull-up. J527 / clock spring is a straight pass-through (0.5 Ω T12n/2 ↔ T17y/6). | Vol-4er p11, waldo22 p11 |
+| J453 NAD = `0x0A`, J1158 (hands-on detection) NAD = `0x30` on the same bus. In `capture2.txt`, NAD `0x30` identifies itself as `HOD1ZONE`. | Vol-4er p11 |
+| J1158 gets LIN and KL30 from J453's 3-pin `GND, LIN, KL30` connector (T3br on ID.4), so it sits behind the button module. | Vol-4er p5 |
+| Frame `0x0D` = light/keep-alive (master → buttons). Buttons `0x0E` (PID `0x8E`) and `0x0F` (PID `0xCF`) = button presses (buttons → master). `0x3A` heated wheel. `0x3C` shuts the bus down. | waldo22 p8/p10, Valor p7, JohnnyForElectric p7 |
+| Both MQB adapter projects run the wheel LIN at **19200 baud** and send `0x0D` as 4 bytes. | adamforbes92 / v-ivanyshyn code (p7, p10) |
+| **What the ID sends in `0x0D`:** `0B 7F 0B 3F`, `00 7E 00 3F`, `64 7F 64 3F`, `64 7F E4 3F` (bench: `7E 1E 7E 3F`). | waldo22 p8/p10, JohnnyForElectric p7 |
+| **What the MQB buttons need:** `XX F9 FF 3F` with `XX` = brightness `0x00…0x64` (confirmed on a bench). Adapters for PQ cars use `XX F9 FF FF`. | Thijs Hof p11, adamforbes92 / v-ivanyshyn projects (p7) |
+| **The MQB buttons dim:** the LEDs are on PWM pins, and on a GLI the same `3G0` set follows the instrument-brightness setting and switches on with the headlights. | Valor p4, GLI p10 |
+| `57N 959 442 B` (SW 0130) lights up while LIN is active and goes dark immediately when LIN chatter stops. | JohnnyForElectric p7 |
+| ACC on/off is a hard-wired **SIG** line (12 V, pulled to 0.5 V on press), not LIN. | waldo22 p8 |
+| Frame-level store-and-forward is risky: slave response must arrive within 140 % of nominal frame time. | djul p6 |
+| The new ID.4 buttons from the April 2026 production change (`10A 959 442 A`) have MODE/CNCL like the 571 set, so no Travel Assist on/off switch. The adapter is still needed for the TA-capable 3G0 set. | JohnnyForElectric p12, r3nc9 p12 |
+
+So the difference is byte 1 (`0x7F` vs `0xF9`) and byte 2 (copy of brightness vs
+`0xFF`). Byte 0 already looks like a 0–100 (`0x00`–`0x64`) brightness.
+
+**Brightness follows the car.** The ID does vary byte 0 (`0x00`, `0x0B` and `0x64` in
+waldo22's p8 snippets), and the adapter copies it into every frame it sends, so the
+buttons dim with it. Not proven yet: that the brightness *setting* in the car is what
+drives byte 0. The touch wheel also has CAN and could get its brightness from there
+instead. Bring-up step 3 settles it.
+
+### What `capture2.txt` shows
+
+4,750 frames from waldo22's car with 3G0 buttons, every button pressed in order:
+
+* `0x0D` comes every 13th frame: `64 7F E4 3F` or `64 7F 64 3F`. Byte 0 is `0x64` throughout.
+* Byte 2 bit 7 clears 5 frames after the third press of the heat button, and the
+  `0x3A` byte 0 (wheel temperature, `0x56` → `0x5A`) starts falling soon after. So
+  that bit is most likely "wheel heating on", not a lights flag.
+* Frame lengths: `0x0E`, `0x0F`, `0x11` = 8 bytes; `0x13`, `0x3A` = 2 bytes; `0x3C`/`0x3D`
+  classic checksum, everything else enhanced.
+* The only diagnostics are part-number/serial reads to J1158 (NAD `0x30`). There is no
+  traffic to J453 (NAD `0x0A`), no go-to-sleep and no wake-up in the capture.
+
+Checksums in the captures are LIN 2.x **enhanced** (PID included), e.g.
+`0D | 0B 7F 0B 3F | 1E`: `~(0x0D+0x0B+0x7F+0x0B+0x3F) = 0x1E`.
+
+### Why the LIN wire must be cut
+
+LIN is wired-AND: an extra node can only turn recessive `1` bits into dominant `0`
+bits. `0x7F → 0xF9` needs bit 7 to go `0 → 1`, so the car's frame cannot be
+patched in place. And the master (J533) owns the schedule, so a parallel node
+cannot inject its own frames without collisions. Hence: split the bus, bridge it,
+rewrite one frame.
+
+---
+
+## 2. Architecture
+
+```
+ clock spring / J533 side                                   J453 button set side
+ (LIN master, 1k pull-up)                                   (+ anything daisy-chained)
+
+ KL30a ─────────┬──────────────────────────────────────────────────────── KL30a
+ GND   ─────────┼──────────────────────────────────────────────────────── GND
+ SIG   ─────────┼──────────────────────────────────────────────────────── SIG
+                │
+ LIN_CAR ──┬────┼──[ K1: form-B PhotoMOS, closed when unpowered ]──┬───── LIN_WHL
+           │    │                                                  │
+        ┌──┴──┐ │   ┌─────────────── RP2040-Zero ───────────────┐ ┌──┴──┐  1k+D to INH
+        │ U2  │ │   │ core1: bit-level bidirectional repeater    │ │ U3  │  (we are master
+        │TJA  │RXD──┼─►  first falling edge wins direction,      ├─►TJA  │   on this side)
+        │1021 │◄────┼──  release when both sides recessive 20µs  │◄┤1021 │
+        │slave│ │   │ core0: UART0 decodes car-side frames;      │ │mastr│
+        └──┬──┘ │   │  on PID 0x0D: block car→wheel, send own    │ └──┬──┘
+       INH │    │   │  XX F9 FF 3F + checksum on wheel side      │    │ INH
+           └────┴────► EN  TPS7B8150 (12V→5V, 3µA Iq) ──► 5V ──┘    └─► 1k+D
+```
+
+### 2.1 Bridging: bit-level, not frame-level
+
+Core 1 runs a tight loop from RAM (~100 ns per iteration, a LIN bit at 19.2 kbit/s
+is 52 µs):
+
+* **IDLE**: both TXD high. The first side whose RXD goes dominant wins the
+  direction (car→wheel or wheel→car), and its level is copied to the other side's
+  TXD.
+* **Release** back to IDLE once *both* RXD lines have been recessive for 20 µs.
+  Requiring both sides filters out our own echo from the far transceiver.
+
+Headers, master-published data, slave responses, diagnostics (`0x3C`/`0x3D`) and
+wake-up pulses pass through with sub-µs latency. The car sees exactly what it sees
+today, so there is nothing to trip DTCs or response timeouts.
+
+### 2.2 The only modification: frame `0x0D`
+
+Core 0 decodes the car side with UART0 (break detection, sync, PID). When the PID
+is `0x0D`:
+
+1. It sets `block`: core 1 stops mirroring car → wheel (IDLE, wheel side quiet).
+2. One bit time later it sets `inject` and writes `[b, 0xF9, 0xFF, 0x3F, checksum]`
+   to UART1, whose TX pin (GP8) is only read internally by core 1 and copied to the
+   wheel-side TXD. The wait matters: UART0 flags the PID in the middle of its stop
+   bit, so sending straight away would cut the wheel's stop bit in half and the
+   buttons would drop the header as a framing error.
+3. It keeps receiving the car's own 4 data bytes + checksum. When they're complete
+   and valid, the car's byte 0 becomes the brightness `b` for the **next** `0x0D`
+   frame (one schedule period of lag, invisible).
+4. `block` is dropped after the car's checksum byte. Core 1 drops `inject` itself as
+   soon as UART1 is idle, so USB logging on core 0 can't hold the bridge in inject
+   mode and swallow the next break.
+
+The wheel side sees a normal header followed by a valid response about half a bit
+after the PID's stop bit, well within LIN tolerances. The car side is unaffected.
+
+Payload bytes, brightness floor, the injection delay and the target frame ID are in
+[`firmware/src/config.h`](firmware/src/config.h).
+
+### 2.3 Power and sleep (KL30a is permanent 12 V)
+
+* The car-side transceiver's **INH** drives the **EN** of a ~3 µA-Iq LDO
+  (TPS7B8150). Asleep: INH floats, LDO off, MCU unpowered. Total draw is the two
+  transceivers in sleep, ~10–20 µA.
+* Asleep, the bypass K1 is closed, so a LIN wake-up from either side reaches U2 →
+  INH high → LDO on → MCU boots. U3's INH is therefore not needed for power-up.
+* Both WAKE_N pins are tied to VBAT (local wake unused, as the TJA1021 datasheet
+  recommends against EMI wake-ups).
+* The adapter goes to sleep on a `0x3C` go-to-sleep command (`data[0] == 0x00`),
+  or after 4 s of bus silence: it closes the bypass, then pulls both `SLP_N` low.
+  That removes its own power.
+* The wheel-side master pull-up (1 kΩ + diode) hangs off U3's **INH**, so it
+  disappears in sleep (NXP's recommended master termination).
+
+### 2.4 Fail-safe bypass
+
+**K1** is a *normally-closed* (form-B) PhotoMOS across the cut. Unpowered, crashed
+(watchdog reset), during boot and in sniff-only mode, it joins the two LIN halves
+back together. The buttons then work exactly as they do today, just without
+backlight. The firmware energises K1 (opens the bypass) only once both transceivers
+are in normal mode and the bus is idle, and only then starts the bridge (running
+the bridge with the bypass closed would latch the bus low).
+
+The SIG line (ACC on/off) never goes through the adapter.
+
+---
+
+## 3. Hardware (KiCad 10)
+
+[`hardware/`](hardware/) is a complete KiCad 10 project, generated from one netlist
+file so the schematic and the PCB can't drift apart:
+
+| File | |
+|---|---|
+| [`adapter.kicad_sch`](hardware/adapter.kicad_sch) | Schematic, A3. ERC: 0 violations. PDF: [`render/adapter_sch.pdf`](hardware/render/adapter_sch.pdf) |
+| [`adapter.kicad_pcb`](hardware/adapter.kicad_pcb) | 53.3 × 26.4 mm (the bottom edge is level with the module), 1.6 mm, 2 layers, no copper pour: GND is routed as traces like every other net (GND and KL30 0.4 mm, the rest 0.25 mm). All parts and silkscreen are on the top (the board name is on the back too), and most traces; the bottom carries the crossings (11 vias). Routing is generated, then finished by hand in KiCad. No traces run under a part's body on the top (rule areas between the pad rows). Traces run horizontal/vertical/45°, every join and via is snapped (no jogs or slivers), and branches (T-junctions) only occur on nets that connect three or more pins. No traces run between the module's socket rows (rule area): 5 V and GND go around its USB end. The car block (U2, U4) and the wheel block (U3, R1/D4) are about 7 mm apart, with K1 and D1 between them. DRC (all severities, schematic parity, tracks centred on vias): clean |
+| [`fab/`](hardware/fab/) | Gerbers + drill ([`adapter-gerbers.zip`](hardware/fab/adapter-gerbers.zip)), BOM, pick-and-place CSV |
+| [`render/`](hardware/render/) | `top.png`, `bottom.png` board renders |
+| [`lib/`](hardware/lib/) | Project symbol + footprint for the RP2040-Zero |
+| [`tools/netlist.py`](hardware/tools/netlist.py) | **Source of truth**: parts, pin→net map, schematic + board placement |
+| [`build.ps1`](hardware/build.ps1) | Regenerates everything: symbols/footprint → schematic → ERC → place → Freerouting → tidy pad exits → DRC → fab files. `-ExportOnly` keeps the board: ERC → DRC → fab files |
+
+The routing in `adapter.kicad_pcb` is hand-finished, so after editing the board in KiCad run
+`hardware\build.ps1 -ExportOnly` to refresh the fab files. A plain `build.ps1` run re-places and
+re-routes from `tools/netlist.py` and overwrites the hand routing; the part positions in
+`netlist.py` match the board.
+
+### BOM
+
+| Ref | Part | Notes |
+|---|---|---|
+| U1 | Waveshare **RP2040-Zero** | Plugs into two **1×9 female sockets** (2.54 mm) on the board; solder 1×9 male headers to the module's side rows, pins pointing down. Standard 8.5 mm sockets put the module about 11 mm above the board, and low-profile sockets save a few mm if the wheel cavity is tight. The USB-C faces the top edge and sits above the board, so a USB cable plugs in with the module in place. |
+| U2, U3 | NXP **TJA1021T/20** (SO-8) | U2 car side (slave), U3 wheel side (master). |
+| U4 | TI **TPS7B8150-Q1** (WSON-6 2×2) | 5 V / 150 mA, 40 V in, ~3 µA Iq, EN driven by U2's INH. |
+| K1 | **CPC1117N** (SOP-4) | 60 V normally-closed OptoMOS, the fail-safe bypass. |
+| D1 | SS14 (SMA) | Reverse polarity, KL30 → VBAT. |
+| D4 + R1 | 1N4148W + 1 kΩ | Master termination on LIN_WHL, fed from U3 INH. |
+| TVS1 | SMAJ26A | VBAT clamp. |
+| R4 | 100k | EN pull-down. |
+| R5 | 330 | K1 LED, ~6 mA from GP4 (set to 12 mA drive strength). |
+| C1 | 10 µF 50 V (1206) | VBAT bulk. |
+| C2, C3 | 100 nF | VBAT decoupling U2 (also U4's input, right next to it) / U3. |
+| C4 / C5 | 220 pF / 1 nF | LIN_CAR (slave) / LIN_WHL (master) node caps. |
+| C6 | 2.2 µF | 5 V output. |
+| J1 | JST **GH SM04B-GHS-TB** (1×4, 1.25 mm, SMD side entry, LCSC C189895) | Car side, at the board edge. The plug has a positive latch: it clicks in and only comes out with the latch pressed. Rated 1 A per contact, 50 V, −25…+85 °C (the same ceiling as the RP2040). Mating plug: **GHR-04V-S** housing + **SSHL-002T-P0.2** crimps (26–30 AWG), or a ready-made GH pigtail (the Pixhawk/drone standard, sold pre-crimped). |
+| J2 | JST **GH SM05B-GHS-TB** (1×5, LCSC C189896) | Wheel side. Mating plug: **GHR-05V-S** + SSHL-002T-P0.2. Pin 1 is not connected; the extra position stops the wheel plug from fitting J1. |
+
+JLCPCB places everything except the module's two sockets, which are soldered by hand.
+
+No pull-up resistors on the transceiver RXD lines (open-drain): the firmware enables the
+RP2040's internal pull-ups on both.
+
+### Connector pins
+
+Pin names are on the top silkscreen, left of each connector. The order mirrors between J1 and J2 so the pass-through lines nest on one layer.
+
+| J1 CAR (clock spring side) | J2 WHEEL (J453 buttons) |
+|---|---|
+| 1 SIG | 1 not connected |
+| 2 KL30a | 2 GND |
+| 3 LIN (car) | 3 LIN (wheel) |
+| 4 GND | 4 KL30a |
+| | 5 SIG |
+
+GND, KL30a and SIG pass straight through the board. Only LIN is split.
+
+MCU pins: GP1/GP2/GP3 = U2 RXD/SLP_N/TXD, GP4 = K1 LED, GP5/GP6/GP7 = U3
+RXD/SLP_N/TXD. The order follows the transceiver pins so every trace fits on the top
+layer. **GP8 is the internal injection UART, so leave it unconnected.** GP0 is unused.
+If you plug in USB while the board is also powered from the car, U4 and the USB host
+both feed the module's 5 V pin. Waveshare's FAQ confirms that pin is wired straight to
+USB VBUS with no diode, so plug USB in only with KL30 disconnected (bench). To log in
+the car, put a USB isolator (or a cable with VBUS cut) between laptop and board.
+
+Mounting: conformal coat, heat-shrink, and tape the board to the harness inside the
+wheel cavity, **away from the airbag deployment path and the clock spring**.
+
+### Harness (reversible)
+
+The female J453 connector (`5WA 972 705 A`) is hard to source (waldo22, p6). waldo22
+has since found the board-side male connector (p12), so a plug-in version of this
+board is possible later. For now, buy a spare airbag / MFSW harness
+**`14A 971 584`** (~$35) and splice the adapter into that. That part number is listed
+for the 2024–25 ID.4, so check it for an ID.3 before ordering:
+
+* Cut the harness and splice a GH pigtail onto each half (solder + heat-shrink; the
+  harness wires are thicker than GH's 26 AWG): clock-spring side to a 4-way plug for
+  **J1**, button side to a 5-way plug for **J2**.
+* **LIN** (T6ah pin 3): J1-3 and J2-3. This is the only line the board splits.
+* **GND** (pin 1), **KL30a** (pin 2) and **SIG** (pin 6): to the matching J1/J2 positions.
+  They pass straight through the board.
+* **CAN-H/CAN-L** (pins 4/5): de-pin and insulate on the button side, as the thread
+  already requires. Insulate the cut ends on the car side too, each on its own: they
+  are still on the car's live CAN bus.
+
+Swapping the original harness back restores stock.
+
+> ⚠️ Pin numbers: Vol-4er's table (p5) and Valor (p4, "4/red/CAN-L, 5/green/CAN-H")
+> agree that pins 4/5 are CAN. They swap which one is H and which is L, which doesn't
+> matter here since both get removed. One post (p5) says "2 and 3". **Measure before cutting:** KL30a = constant
+> 12 V, LIN ≈ 12 V idle with visible activity on a scope when the car is awake.
+
+> ⚠️ J1158 (hands-on detection, needed for Travel Assist) is not on the 6-pin harness.
+> It plugs into J453's 3-pin `GND, LIN, KL30` connector (T3br on ID.4), which takes
+> its LIN from the button module, so it always ends up on the *wheel* side of the
+> adapter. `capture2.txt` shows it on this bus as NAD `0x30` (`HOD1ZONE`). Its traffic
+> (diagnostics, probably also `0x11`) goes through the bridge, and it also receives the
+> rewritten `0x0D`. The bridge is transparent, so it should still work; bring-up step 4
+> checks it. Only if it doesn't: cut J1158's own lead and splice its LIN wire onto the
+> car-side LIN wire of the harness. That needs no extra pad on the board.
+
+---
+
+## 4. Firmware
+
+[`firmware/`](firmware/): Pico SDK (C), RP2040.
+
+| File | Role |
+|---|---|
+| [`src/config.h`](firmware/src/config.h) | Pins, baud rate, light payload, timings, `SNIFF_ONLY` switch. |
+| [`src/lin.h`](firmware/src/lin.h) | PID parity + classic/enhanced checksum. |
+| [`src/bridge.c`](firmware/src/bridge.c) | Core 1 bit-level repeater. |
+| [`src/main.c`](firmware/src/main.c) | Core 0: car-side frame decoder, `0x0D` rewrite, sleep, watchdog, USB log. |
+
+Build (this machine has Pico SDK 2.3.1 in `C:\Users\Windows\pico-sdk`, ARM GCC 14.2,
+CMake, Ninja and a prebuilt picotool; `PICO_SDK_PATH` and `picotool_DIR` are set as
+user environment variables):
+
+```bash
+cmake -S firmware -B firmware/build -G Ninja
+```
+
+```bash
+cmake --build firmware/build
+```
+
+Flash `firmware/build/lin_light_bridge.uf2` by holding BOOT on the RP2040-Zero while
+plugging in USB.
+
+USB serial log (any terminal). There's one line per frame seen on the car side: PID,
+data, checksum. A slave's response shows up here too because it is mirrored onto
+the car side. For `0x0D` the line also shows what was sent to the wheel instead:
+
+```
+C 0D 0B 7F 0B 3F 1E   -> W 0B F9 FF 3F AE
+```
+
+(`1E` is the checksum from waldo22's capture. PID parity and the enhanced-checksum
+code were checked against all three captured `0x0D` frames.)
+
+---
+
+## 5. Bring-up plan
+
+1. **Bench, sniff-only** (`SNIFF_ONLY 1`): 12 V supply, a USB-LIN tester as master
+   on `LIN_CAR`, buttons on `LIN_WHL`. Bypass stays closed. Check the log decodes
+   `0x0D`/`0x8E`/`0xCF`.
+2. **Bench, bridge**: `SNIFF_ONLY 0`. Tester sends `0D 64 7F 64 3F`. The buttons
+   should light. Button presses from `0x8E` polls should reach the tester unchanged.
+   Scope both halves: header delay of a few µs (two transceiver delays), and on the
+   wheel side a full-length PID stop bit before the injected response starts. Then
+   send byte 0 = `0x00`, `0x0B`, `0x32`, `0x64` and check that the buttons dim in steps.
+3. **Car, sniff-only** (USB through an isolator, see §3): install, log a full drive
+   cycle. Move the brightness setting in the car from minimum to maximum, then switch
+   the headlights on and off, and note byte 0 of each `C 0D` line. If it follows the
+   setting, the buttons will too. That also gives the `0x0D` period. Confirm the
+   bus sleeps (`0x3C`) and measure adapter sleep current (< 50 µA target). Also log a
+   cold wake-up and look for `0x3C` frames addressed to J453 (NAD `0x0A`), see §6.
+4. **Car, bridge**: enable rewrite. Verify every button, heated wheel, Travel Assist
+   + hands-on detection, no new DTCs (scan with VCDS/OBDeleven before and after), and
+   the backlight going dark after lock.
+5. Tune `LIGHT_MIN` if the buttons are too dim at night.
+
+## 6. Open questions / risks
+
+* **Baud rate** is 19200 in both MQB adapter projects, but nobody has measured it on
+  an ID yet. The bridge itself doesn't depend on it; only the decoder/injector do.
+  Check the sync field width in sniff mode.
+* **Brightness edge cases.** If the ID sends byte 0 = `0x00` while the touch wheel
+  would still be lit (waldo22 saw `00 7E 00 3F`), the MQB buttons go dark: raise
+  `LIGHT_MIN`. Values above `0x64` (bench: `0x7E`) are clamped to full. If step 3
+  shows byte 0 never moves with the setting, the brightness comes over CAN and the
+  adapter would need a CAN listener to follow it.
+* The ID's byte 2 bit 7 (`0x64` vs `0xE4`) is most likely "wheel heating on" (see
+  `capture2.txt` above). The firmware always sends `0xFF`, so the bit is always set.
+  Check on the bench whether it changes anything on the MQB buttons (a heat
+  indicator, say). If it does, pass the car's bit through.
+* Vol-4er (p10) suspects the car might configure the buttons over LIN diagnostics to
+  keep the lights off. `capture2.txt` has no traffic to J453 at all, but it doesn't
+  include a wake-up, so check that in bring-up step 3.
+* If the car's next break arrives while the injected `0x0D` response is still going
+  out, the wheel sees a slightly shortened break. It is still valid (slaves accept
+  ≥ 11 bits) as long as the schedule gap after `0x0D` is ≥ ~2 bit times. Verify on
+  the scope in step 2.
+* Airbag work: disconnect the 12 V battery, wait, and follow the removal steps from
+  the thread. The adapter must not sit in front of or be able to foul the airbag or
+  clock spring. Unlatching the airbag can sound the horn until both sides are free;
+  olm3ca pulled the horn relay while working (p12).
