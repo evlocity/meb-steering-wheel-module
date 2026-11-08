@@ -1,5 +1,5 @@
 # Firmware build output
-firmware/build/
+firmware/build*/
 
 # KiCad lock files, backups, local history and per-user settings
 ~*.lck

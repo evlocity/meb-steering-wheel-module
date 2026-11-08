@@ -14,6 +14,7 @@ add_executable(lin_light_bridge src/main.c src/bridge.c)
 target_link_libraries(lin_light_bridge
     pico_stdlib
     pico_multicore
+    hardware_flash
     hardware_uart
     hardware_watchdog
 )

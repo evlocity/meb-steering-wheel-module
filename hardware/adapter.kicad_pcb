@@ -4737,6 +4737,28 @@
 		(layer "Edge.Cuts")
 		(uuid "4eb02155-d96a-4f04-9a43-0874f22abc61")
 	)
+	(gr_text "GND"
+		(at 140.045897 122.69594 0)
+		(layer "F.SilkS")
+		(uuid "ce32fd2d-8b4a-4e8d-a496-cff4aeb54fcd")
+		(effects
+			(font
+				(size 0.8 0.8)
+				(thickness 0.12)
+			)
+		)
+	)
+	(gr_text "GND"
+		(at 140.125 104.1536 0)
+		(layer "F.SilkS")
+		(uuid "0da42867-b08a-48b1-b789-5e545abfcdcc")
+		(effects
+			(font
+				(size 0.8 0.8)
+				(thickness 0.12)
+			)
+		)
+	)
 	(gr_text "CAR"
 		(at 147.1 101.625 0)
 		(layer "F.SilkS")
@@ -4880,10 +4902,81 @@
 			)
 		)
 	)
+	(gr_text "GND"
+		(at 150.5309 112.6625 90)
+		(layer "F.SilkS")
+		(uuid "b2dbf7c1-39f1-47b9-8314-f0f6800d96b2")
+		(effects
+			(font
+				(size 0.8 0.8)
+				(thickness 0.12)
+			)
+		)
+	)
+	(gr_text "GND"
+		(at 115.2108 101.393 0)
+		(layer "B.SilkS")
+		(uuid "dab08860-91ad-4f2c-8824-e2881385db24")
+		(effects
+			(font
+				(size 0.8 0.8)
+				(thickness 0.12)
+			)
+			(justify mirror)
+		)
+	)
+	(gr_text "KL30"
+		(at 141.433116 113.714043 0)
+		(layer "B.SilkS")
+		(uuid "abcd73bd-d92f-4442-8958-4b8230bec63e")
+		(effects
+			(font
+				(size 0.8 0.8)
+				(thickness 0.12)
+			)
+			(justify mirror)
+		)
+	)
 	(gr_text "ID LIN light adapter rev A"
 		(at 110.3 115.6 90)
 		(layer "B.SilkS")
 		(uuid "9439e455-fc81-4e5f-9042-73ad2c60dfa8")
+		(effects
+			(font
+				(size 0.8 0.8)
+				(thickness 0.12)
+			)
+			(justify mirror)
+		)
+	)
+	(gr_text "VBAT"
+		(at 120.171399 115.4375 90)
+		(layer "B.SilkS")
+		(uuid "8479cde9-6e23-4ce7-a0d5-71cdccb3e117")
+		(effects
+			(font
+				(size 0.8 0.8)
+				(thickness 0.12)
+			)
+			(justify mirror)
+		)
+	)
+	(gr_text "VBAT"
+		(at 129.719426 108.828537 90)
+		(layer "B.SilkS")
+		(uuid "51d38c21-cf54-4a1a-b6ee-64c57afb6ac4")
+		(effects
+			(font
+				(size 0.8 0.8)
+				(thickness 0.12)
+			)
+			(justify mirror)
+		)
+	)
+	(gr_text "GND"
+		(at 132.6128 108.3221 90)
+		(layer "B.SilkS")
+		(uuid "056b4f02-160f-460e-9b30-359c35bd312a")
 		(effects
 			(font
 				(size 0.8 0.8)
@@ -6519,6 +6612,14 @@
 			(pts
 				(xy 103.8 102.85) (xy 116.8 102.85) (xy 116.8 126.35) (xy 103.8 126.35)
 			)
+		)
+	)
+	(group "net labels"
+		(uuid "3957b331-636f-4de0-ab0a-969fab326941")
+		(members "056b4f02-160f-460e-9b30-359c35bd312a" "0da42867-b08a-48b1-b789-5e545abfcdcc"
+			"51d38c21-cf54-4a1a-b6ee-64c57afb6ac4" "8479cde9-6e23-4ce7-a0d5-71cdccb3e117"
+			"abcd73bd-d92f-4442-8958-4b8230bec63e" "b2dbf7c1-39f1-47b9-8314-f0f6800d96b2"
+			"ce32fd2d-8b4a-4e8d-a496-cff4aeb54fcd" "dab08860-91ad-4f2c-8824-e2881385db24"
 		)
 	)
 	(embedded_fonts no)

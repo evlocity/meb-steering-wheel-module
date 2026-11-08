@@ -8,6 +8,7 @@
 
 volatile bool g_block_c2w;
 volatile bool g_inject;
+volatile bool g_bench_break;
 volatile uint32_t g_bridge_heartbeat;
 
 enum dir { DIR_IDLE, DIR_C2W, DIR_W2C };
@@ -79,5 +80,14 @@ void __not_in_flash_func(bridge_core1_entry)(void) {
                 releasing = false;
             }
         }
+    }
+}
+
+// Bench master: the wheel side follows UART1, which core0 drives as the LIN master.
+// The SDK's UART break disables the UART for 15 bit times, hence the separate break flag.
+void __not_in_flash_func(bench_core1_entry)(void) {
+    for (;;) {
+        g_bridge_heartbeat++;
+        drive(M_WHL_TX, !g_bench_break && (sio_hw->gpio_in & M_INJECT));
     }
 }

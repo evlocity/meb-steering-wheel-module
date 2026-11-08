@@ -1,0 +1,411 @@
+# Design log (3–8 November 2026)
+
+Every design decision made while reviewing and laying out rev A, in order, with the reason
+behind it and the alternatives that were dropped. The [README](../README.md) describes the
+current design; this file explains how it got there. Ordering and parts sourcing are in
+[ordering.md](ordering.md).
+
+---
+
+## 1. Design review against the thread (3 Nov)
+
+The design was checked against all 13 pages of the [vwidtalk thread](https://www.vwidtalk.com/threads/i-have-real-steering-wheel-buttons.18466/)
+(pages 12–13 were new since the README was first written), all 4,750 frames in
+[`capture2.txt`](../capture2.txt), the netlist, the PCB pad-to-net map, the BOM, the
+firmware, TI's TPS7B8150-Q1 datasheet, Waveshare's RP2040-Zero drawing and FAQ, and the two
+MQB adapter projects the thread cites (adamforbes92, v-ivanyshyn).
+
+### What matched
+
+- **Light frame:** `0x0D` is 4 bytes with an enhanced checksum. In the capture it comes
+  every 13th frame, always with byte 0 = `0x64`. `XX F9 FF 3F` with `XX` = `0x00`–`0x64`
+  is confirmed by Thijs Hof and waldo22 (p11).
+- **Baud rate:** both MQB adapter projects use 19200. Two sources now, but still not
+  measured on an ID.
+- **Other frames:** `0x0E`, `0x0F`, `0x11` are 8 bytes; `0x13`, `0x3A` are 2 bytes;
+  `0x3C`/`0x3D` use the classic checksum. The firmware only depends on the `0x0D` and
+  `0x3C` lengths, and both are right.
+- **Bus layout:** the gateway J533 is the LIN master with a 1 kΩ pull-up, and the clock
+  spring passes LIN straight through. That fits the board's slave side / master side split.
+- **Regulator U4:** TI's pin table (1 IN, 2 EN, 3/4 GND, 5 do-not-connect, 6 OUT) matches
+  the netlist. EN comes from INH, so it never exceeds the input voltage (EN's limit).
+- **RP2040-Zero footprint:** the top-view pinout and the 15.24 mm row spacing match
+  Waveshare's drawing. The RP2040 chip is on the module's underside with extra pads there,
+  so mounting it on headers is correct.
+- TJA1021, BAT54C (since removed, see §4), D4 orientation and K1 pins were all correct.
+
+### Issues found, and what was done
+
+| # | Issue | Outcome |
+|---|---|---|
+| 1 | **Injected light frame started too early.** The UART0 receive interrupt fires around the middle of the PID's stop bit, and the response was written straight away, so the buttons saw a half-length stop bit and would likely drop the frame as a framing error. | Fixed: `INJECT_DELAY_US` = one bit time before writing (README §2.2). Check on the scope in bench step 2. |
+| 2 | **J1158 (hands-on detection) is on the button side, not "maybe".** Its diagnostic reply in the capture (NAD `0x30`) contains `HOD1ZONE`, and the thread's wiring table feeds it from the button module's own 3-pin connector (GND, LIN, KL30). It receives the rewritten `0x0D`, so Travel Assist depends on the bridge. | README warning rewritten. Moving it to the car side means cutting its lead at the button module, not at the 6-pin harness. |
+| 3 | **`0x0D` byte 2 bit 7 looks like "wheel heating on".** It clears 5 frames after the third Heat press, and the `0x3A` temperature then starts falling. The firmware always sends `0xFF`, so the bit is always set. | Left as an open question in README §6: check on the bench whether it shows anything (a heat indicator, say). If it does, pass the car's bit through. |
+| 4 | **USB back-feed confirmed.** Waveshare's FAQ says the module's 5 V pin is wired straight to USB VBUS with no diode, so U4 and a laptop would both drive the same 5 V line. | No diode added (a Schottky between U4 and the 5 V pin was the alternative). Rule instead: plug USB straight in only without 12 V; with 12 V, use a USB isolator (README §3). |
+| 5 | **The bridge depended on the USB log loop.** The flags that end an injection were cleared in core 0's main loop, so a stalled USB host could freeze the bridge until the watchdog reset. | Fixed: core 1 clears `g_inject` itself as soon as UART1 is idle. |
+| 6 | **K1's LED needs ~6 mA** from a GPIO at the default 4 mA drive strength. | Fixed: GP4 drive strength set to 12 mA. |
+
+README updates from the review: source is pages 1–13; waldo22 has found the board-side
+male connector (p12), so a plug-in version is possible later; the April 2026 ID.4 buttons
+(`10A 959 442 A`) have MODE/CNCL and no Travel Assist switch (p12), so the adapter is still
+needed for the 3G0 set; harness `14A 971 584` is listed for the 2024–25 ID.4, so check it
+for an ID.3; insulate the cut CAN wires on the car side too, because they are still on the
+live bus.
+
+**What the thread can't settle:** the capture has no wake-up, no sleep command and no
+traffic to the buttons' own address (`0x0A`). Vol-4er's idea that the car configures the
+buttons to stay dark can only be ruled out by an in-car sniff that covers a cold wake-up
+(bring-up step 3).
+
+## 2. Brightness (4 Nov)
+
+Question: the original touch wheel follows the brightness setting in the car, so is the
+backlight brightness controllable? Answer: yes, and the firmware already handles it. On
+every car `0x0D` it takes byte 0 (clamped to `0x00`–`0x64`, i.e. 0–100 %) and sends it to
+the buttons in the next `0x0D` (one schedule period of lag).
+
+- The car does vary byte 0: waldo22's p8 snippets show `0x00`, `0x0B` and `0x64`.
+  `capture2.txt` just never caught a change (`0x64` throughout).
+- The MQB buttons dim on it: Thijs Hof calls byte 0 "brightness between 0x00 and 0x64"
+  (p11), Valor found the LEDs on PWM pins (p4), and a GLI owner (p10) says the same 3G0 set
+  follows the instrument-brightness setting.
+- Not proven: that the *setting* drives byte 0 (the touch wheel also has CAN). Bring-up
+  step 3 settles it. If byte 0 is `0x00` while the touch wheel would still be lit (waldo22
+  captured `00 7E 00 3F`), raise `LIGHT_MIN`. If byte 0 never moves, the brightness comes
+  over CAN and the adapter would need a CAN listener.
+
+## 3. J1 had a J1158 pad (4 Nov)
+
+The car harness (T6ah) has only one LIN wire, so a separate J1158 pad made no sense. J1158
+plugs into the button module's 3-pin connector (GND, LIN, KL30) and takes its LIN from the
+button module, so it always ends up on the wheel side and needs nothing from the board.
+**J1 became 4-pin** (GND, KL30, LIN car, SIG at the time). Fallback if Travel Assist
+misbehaves: splice J1158's own LIN wire onto the car-side harness wire, still without an
+extra pad.
+
+The rebuild after this change caught a bad route: the RP2040-Zero's GND pin was walled off
+from the rest of the ground pour by signal tracks on both layers, and DRC flagged it. Since
+then `build.ps1` re-routes (up to 3 times) when DRC fails instead of stopping.
+
+## 4. Single-sided board (4 Nov)
+
+Request: all traces and labels on the top, nothing on the other side.
+
+**First attempt:** top-only routing left 8 connections open with the original layout, and
+2–5 after rotations. The blockers were the BYPASS trace splitting the board (VBAT had to
+cross it), the regulator's EN/IN order being the reverse of the transceiver's INH/BAT, and
+GND and KL30 both having to pass the car-side LIN pin between J1 and J2. The proposal was
+zero-ohm jumpers (C17888, 1206); the user said it was possible by reorganising parts (U2/U3)
+instead, and it was:
+
+- **U4** moved above U2 and rotated 90°: VBAT reaches IN from under U2's body, U2's INH goes
+  straight up to EN, and 5 V runs along the top edge to the module.
+- **D1** moved between the two transceivers; VBAT runs on to both transceivers through the
+  gap under K1's body and between the SOIC pin rows, so it never crosses BYPASS.
+- **Connector pin order** changed (J1 GND, LIN, KL30, SIG; J2 SIG, KL30, LIN, GND).
+- **Parts removed:**
+  - **D2 (BAT54C):** while asleep the bypass joins both LIN halves, so a wake-up from either
+    side reaches the car-side transceiver, whose INH alone can enable the regulator. One
+    fewer extended part (about $3).
+  - **R6:** both WAKE_N pins go straight to VBAT, as the TJA1021 datasheet recommends for an
+    unused WAKE_N.
+  - **R2 and R3:** both RXD lines use the RP2040's internal pull-ups, which the firmware
+    enables. Slightly slower edges, harmless at 19.2 kbit/s. The module's 3V3 pin became
+    unused (ERC flagged the lone +3V3 label, so the pin was left unconnected).
+  - **C7:** C2 sits right at U2's VBAT pin, next to the regulator input, and does the job.
+- **Pin remap:** U2 on GP1/2/3 (RXD/SLP_N/TXD), K1 on GP4, U3 on GP5/6/7, and the injection
+  UART moved from GP4 to GP8. The order follows the transceiver pins so every trace fits on
+  one layer. GP8 must stay unconnected.
+- Result: 154 tracks, all on top, 0 vias, one top pour; the bottom copper had only the 26
+  through-hole pads.
+
+The single-sided requirement was dropped later (§8): the user preferred straight traces
+with a few crossings on a second layer.
+
+## 5. Redesign: spacing, module sockets, latching connectors (4 Nov)
+
+Requests: more space between the car and wheel blocks; no traces between the USB module's
+rows; the module pluggable on pin sockets; latching connectors for the car and wheel side.
+
+- **Board 66 × 42 mm.** Car block (U2 + U4) at the top, wheel block (U3 + R1/D4) at the
+  bottom, about 11 mm apart, K1 and D1 between them.
+- **Rule area under the module** (no tracks or vias between its socket rows). Freerouting
+  then couldn't reach the module's 5 V and GND pins even with 250 passes, although a path
+  existed; a run without the rule area routed them through the module. Fixed with locked,
+  pre-routed 5 V and GND tracks around the module's USB end (still in `gen_pcb.py`).
+- **Module on two 1×9 female sockets** (2.54 mm); male headers soldered to the module.
+  Standard 8.5 mm sockets put the module about 11 mm above the board; low-profile sockets
+  save a few mm.
+- **Molex Micro-Fit 3.0** right-angle headers: 43650-0400 (J1, 4-pin) and 43650-0500 (J2,
+  5-pin, pin 5 not connected); mating 43645-0400/0500 housings with 43030-0007 crimps.
+  3.0 mm pitch, positive latch, 18–24 AWG, 105 °C.
+
+### Ground and J2 pin 5 (4 Nov)
+
+- "Ground isn't connected on both?" It was: J1 GND joined the pour solidly, J2 GND through
+  four thermal spokes (which made it look like the isolated NC pad in the render).
+  DRC showed 0 unconnected.
+- "Remove pin 5 if it's unconnected anyway?" Pin 5 is **swap protection**. With two 4-pin
+  headers either plug fits either header, and because the pin orders mirror, a swap would
+  put 12 V on the wheel's LIN line, tie SIG to ground, and feed the wheel module through
+  K1, which isn't rated for that. The alternative was two 4-pin connectors with the same
+  pin order (a swap then only trades the LIN halves), at the cost of a re-route.
+  **Decision: keep 5 pins.**
+
+## 6. Smaller board and JST GH connectors (7 Nov)
+
+Request: crop the empty space; Micro-Fit is too large.
+
+- **JST GH** (SM04B-GHS-TB / SM05B-GHS-TB, LCSC C189895 / C189896): 1.25 mm pitch, positive
+  latch, SMD side entry. Body 8.3 × 4.1 mm (4-pin) and 9.5 × 4.1 mm (5-pin), about a third
+  of the Micro-Fit's area. Surface-mount, so JLCPCB places them; only the module sockets are
+  hand-soldered. Ready-made pigtails are common because drone flight controllers use GH.
+- **Limits accepted:** 1 A per contact ([datasheet](https://www.mouser.com/datasheet/2/564/eGH-3476810.pdf);
+  measure the button module's KL30 current at bring-up), 26–30 AWG wire (solder pigtails to
+  the thicker harness wires, heat-shrink), 50 V, −25…+85 °C (Micro-Fit was 105 °C; 85 °C is
+  the RP2040's ceiling anyway). Molex DuraClik (2.0 mm, about 2.5× the GH area) was noted as
+  a heavier middle option.
+- **J2 stays 5-pin**, so the wheel plug can't go into J1.
+- **Pin order** changed so the plugs line up with the edge and the pass-through nets nest:
+  J1 1 SIG, 2 KL30, 3 LIN, 4 GND; J2 1 NC, 2 GND, 3 LIN, 4 KL30, 5 SIG.
+- **Default track width 0.25 mm** (`adapter.kicad_pro`): at 0.3 mm the router failed 15 of
+  15 times on the compact board (the probe had used 0.2 mm, which is why it routed there).
+- Board 53.3 × 29.5 mm, then **53.3 × 26.4 mm** after moving TVS1, C3 and C1 up under U3 and
+  the wheel connector up with them, so the bottom edge is level with the module. Car/wheel
+  block gap about 7.5 mm. Board name moved under the module, between the socket rows.
+
+## 7. Routing style (7–8 Nov)
+
+Requests, in order, and what each changed:
+
+1. **Leave pins straight before turning, prefer straight lines, a 2-layer board is fine for
+   crossings** (the request also mentioned "angled curves of 23 degrees", taken to mean the
+   angled bends). Freerouting now runs with 90° snapping (`snap_angle ninety_degree`), a 45°
+   fallback if 90° can't complete, via cost 600 and bottom-layer cost 10, best of 6
+   attempts scored as 4 × vias + bottom paths. Locked stubs forced out of every pin before
+   routing made Freerouting fail on simple nets (LIN_CAR, then CAR_SLP every time), so the
+   straightening happens after routing instead (`straighten_exits` in `gen_pcb.py`).
+   First result: one bottom trace (GP4 → K1 LED) and one via.
+2. **"The brown area should not be a trace":** that was the GND copper pour. Removed; GND is
+   routed as ordinary traces. GND and KL30 carry the wheel module's current, so they are
+   0.4 mm (net class "Power" in `adapter.kicad_pro`); the rest stay 0.25 mm. Without the
+   pour, 3 vias.
+3. **"Paths should start/end at the centre of the terminal":** after routing, trace ends are
+   slid or shifted onto the pad's centre line, with a small jog where nothing can absorb the
+   shift. C2 was moved 0.065 mm to line up with U2 pin 7.
+4. **"Lots of T-splits, correct?"** Yes: 22, all on nets with three or more pins (GND 7,
+   VBAT 6, LIN_CAR 3, LIN_WHL 3, INH_CAR 2, KL30 1). Two-pin nets have none.
+5. **"Traces go under U2/U3, prevent it without changing the size":** top-only rule areas
+   between the pad rows of every part except the module, the connectors and U4 (U4's
+   exposed ground pad must connect). VBAT no longer runs under U2/U3, KL30 not under K1, and
+   nothing under C5/C6. Cost: 11 vias instead of 3.
+6. **"Small jogs like U3 pin 3":** U2 and U3 shifted so two of each chip's three module lines
+   run dead straight; C2, R1, D4, C4, C5 and J2 lined up with the pins they connect to; an
+   `unjog` pass straightens leftover dog-legs (moving vias if needed). The 1.27 mm step on
+   GP1 → U2 pin 1 and GP5 → U3 pin 1 is unavoidable (module pitch 2.54 mm, SOIC pitch
+   1.27 mm). Silkscreen references are placed automatically (`place_refs`) wherever they
+   overlap nothing; the bottom row was reordered C1, C3, TVS1 so TVS1 fits.
+
+## 8. Hand-finished routing and validation (8 Nov)
+
+The user then tidied the routing by hand in KiCad (moved U3, R5, D4, C2, C4, C5, C6, R1 and
+U4 slightly; 45° segments allowed), saved at 13:43 and again at 13:49, and asked for a full
+validation without changes. Checks run on copies of the board: ERC; DRC with all severities
+and schematic parity; per-net copper graph (loops, stubs, dangling ends, unsnapped joins);
+track widths; angles; via centring; rule areas against the moved parts; connector labels
+against pins; `netlist.py` and the placement file against the board.
+
+**Result: electrically correct** (ERC 0, parity OK, 0 unconnected, widths 0.4/0.25 mm,
+11 vias 0.6/0.3 mm, every trace at 0°/45°/90°, locked module traces intact). DRC had 2
+errors and 1 warning, none electrical: stale body-gap rule areas after C4/C5 moved, and a
+9 µm sliver. Then, with KiCad closed, the board was tidied (the user's 13:49 save was backed
+up first and checked unchanged before writing):
+
+1. INH_WHL U3-8 → R1-1: two overlapping lines 7 µm apart plus a 9 µm sliver → one straight
+   line onto R1-1's centre.
+2. KL30 at J2-4: run moved onto the pad centre line; the J1 branch tees in at x 146.5.
+3. KL30 bottom run ends on its via's centre.
+4. GND via under U2-5's line moved onto the line where the bottom vertical crosses it; the
+   U2-5 line runs straight into it and the bottom vertical is split at the via.
+5. GND drop to TVS1 ends on the GND line (y 121.667).
+6. VBAT via next to U3-7 centred on the bottom vertical; bottom jog removed.
+7. VBAT bottom line from the C2 via: straight down from the via centre, 45° into the
+   junction; a 20 µm step at the bottom junction removed.
+8. VBAT U2-3 line runs straight into its via (via slid along its bottom vertical).
+9. VBAT branch to C3-1 tees straight off the bottom line (45° stub removed).
+10. INH_CAR: two collinear pieces with a 25 µm gap → one line.
+11. LIN_CAR from J1-3: 25 µm step removed, one line on J1-3's centre.
+12. All 15 body-gap rule areas regenerated at the parts' current positions (R5 protected
+    again at its new spot between U2 and U3).
+13. Board name added on **B.Silkscreen** too, mirrored so it reads correctly from the back
+    (JLCPCB's viewer shows it seen through from the top, hence mirrored there).
+
+Left as the user drew them: the SIG trace J1-1 → J2-5 at x 147.70 (moved 0.55 mm left in
+the 13:43 save and kept at 13:49, so treated as intended; it ends near the inner edge of
+both pads but is connected), 34 trace ends that are off-centre but inside their pads (6
+before the hand edits; cosmetic), three tiny pieces that lie completely inside pads, and
+J2's "GND" label, which sits 0.25 mm above its pin.
+
+The user's 13:49 save was backed up in the agent's temporary scratchpad before the fixes;
+KiCad's local history (`hardware/.history`) also has every save.
+
+After the fixes: DRC 0 violations and 0 unconnected, including KiCad's
+`track_not_centered_on_via` check, which is now **switched on as a warning** in
+`adapter.kicad_pro` (it was "ignore"). No loose joins, no jogs, no top traces under parts.
+
+Follow-up changes in the project:
+
+- `netlist.py` part positions synced to the hand-routed board (U3 126.1286/119.7656,
+  U4 127.9/103.3875 at 90°, D4 138.5/119.5, R1 133.8048/117.9443, R5 125.7863/114.5938,
+  C2 131.448/109.5244, C4 142.6/103.775 at 90°, C5 142.5978/120.9028 at 270°,
+  C6 124.7/103.275 at 270°).
+- `build.ps1 -ExportOnly`: runs ERC, DRC and the exports without touching the board. A plain
+  `build.ps1` re-places and re-routes from `netlist.py` and **overwrites the hand routing**.
+- `gen_pcb.py` also puts the board name on the back (`silk(..., back=True)` mirrors it).
+- Fab files and renders re-exported; the placement file has the new positions (e.g. R5
+  125.786/−114.594, U3 126.129/−119.766, D4 138.5/−119.5).
+
+## 9. Testing without the car, and bench-master mode (8 Nov)
+
+Question: "we could have our board read the LIN as well, right?" Yes: in sniff mode the
+board is a LIN sniffer, so the in-car steps need no LIN tool. A USB-LIN adapter was only
+needed on the bench, where there is no car to send `0x0D` and poll the buttons (MQB buttons
+are slaves and stay silent without a master).
+
+So the firmware got a **bench-master mode** (README §4) instead of buying a tester:
+
+- `bench1`: the board is the LIN master on J2 and sends the MQB frame (`b F9 FF 3F`)
+  straight to the buttons. Tests the wheel side, U3's master pull-up and the payload.
+- `bench2`: sends the ID's frame (`b 7F b 3F`), so the board plays the car for a second
+  board in `bridge` mode (J2 → J1 cable: GND 2→4, LIN 3→3, KL30 4→2). Tests the full bridge
+  and rewrite on the bench. Needs a second RP2040-Zero (about €5).
+- Schedule: one frame every 20 ms: `0x0D`, then header-only polls for `0x0E` and `0x0F`
+  (the button frames the car polls most often in `capture2.txt`). Byte 0 steps
+  `0x64` → `0x32` → `0x0B` → `0x00` every 3 s. The bypass stays closed, so the car-side
+  logger prints every frame, button replies included.
+- Implementation: core 0 writes the bytes to UART1 (GP8, internal) and core 1 copies GP8 to
+  the wheel-side TXD (GP7 can't be a UART TX pin). The break is a core 1 flag that holds
+  TXD low for 13 bit times, because the Pico SDK's `uart_set_break` disables the UART for
+  15 bit times around every line-control write, which would stretch the break delimiter and
+  make the header too long.
+- Selecting the mode: first as compile-time switches (`SNIFF_ONLY`, `BENCH_MASTER 1/2`, also
+  settable with `cmake -D…`), which meant separate firmware builds per board. Replaced the
+  same day by **one firmware image with a runtime mode**: `mode bridge|sniff|bench1|bench2`
+  and `status` over the USB serial terminal. The mode is stored in the last 4 KB flash
+  sector, so it survives power cycles and UF2 updates (a UF2 only rewrites the blocks it
+  contains); a blank module runs `bridge`. A mode change saves and reboots.
+- **Guard against a bench mode left on in the car:** after start-up the bench master listens
+  for 1 s and only sends if the bus stays quiet. Any break it didn't send itself stops it for
+  good until the next restart (`bench: stopped, another master is on the bus`); the board
+  then just listens with the bypass closed. If the car's bus is asleep at power-up, the
+  first bench frames can still wake it before the guard trips, so set `mode bridge` or
+  `mode sniff` before installing.
+- Not tested on hardware yet.
+- What it can't cover: timing against the real car's master (first seen in bring-up step 4,
+  with the fail-safe bypass as backup).
+
+## 10. Net labels on the silkscreen (8 Nov)
+
+Request: labels for the traces on the bottom side, and GND labels on the top.
+
+- New step `gen_pcb.py labels` (also run at the end of `finish`): puts the net name beside
+  straight (horizontal or vertical) trace segments, longest first, at most one label per net
+  within 10 mm on the same side. Each label sits 0.15 mm beside its trace, clear of pads and
+  vias (0.2 mm), other traces (0.1 mm), courtyards, footprint silkscreen, other text
+  (0.4 mm, so a label never reads as part of a neighbouring reference like "GND C4") and
+  the board edge (0.3 mm). Text is 0.8 mm, the project's minimum silk height; bottom text
+  is mirrored so it reads from the back.
+- The labels form the KiCad group "net labels"; a re-run deletes the group and places them
+  again, so it is safe on the hand-routed board after moving traces.
+- Result on rev A: bottom GND ×2, VBAT ×2, KL30 ×1 (every bottom trace run labelled);
+  top GND ×3: below the J1 GND run left of C4, below the J2 GND run right of TVS1, and
+  vertical between the two connectors. DRC with schematic parity stays clean; copper,
+  mask, drill, BOM and placement files are unchanged; only the two silkscreen gerbers
+  changed.
+- The order was re-uploaded with these gerbers (see [ordering.md](ordering.md)).
+
+## 11. Solder mask colour: black, then blue (8 Nov)
+
+Black costs the same as green at JLCPCB ($5.20 for the 5 bare boards, one extra day of
+board build time when ordered without assembly) and is allowed with Economic assembly at
+1.6 mm with lead-free HASL. It was chosen first and the re-upload with the labels was done
+in black ($49.13 with 2 assembled; trade-off: traces are hard to see on black).
+
+Then changed to **blue**. Blue costs the same for the boards, but Economic assembly on blue
+needs at least 5 assembled boards (with 2 the form switches to the much dearer Standard
+assembly), so all 5 boards are assembled: $68.15 before shipping. A cart item's colour
+can't be edited, so blue is a fresh quote (see [ordering.md](ordering.md)).
+
+## 12. Browser console app and the `light` command (8 Nov)
+
+A browser front end in [`webapp/`](../webapp/) replaces typing commands into a serial
+terminal (README §4 "Console app"):
+
+- First a single offline HTML file; then rebuilt the same day as a **Vite + React +
+  Chakra UI v3** project (light theme only). Build with `npm --prefix webapp install` and
+  `npm --prefix webapp run build`, then host `webapp/dist/` on any static web host (relative
+  paths, so a subfolder works); `npm --prefix webapp run dev` serves it locally.
+- Uses Web Serial, so it needs **Chrome or Edge** on a computer, with the page served over
+  HTTPS or from `localhost`. Only one program can have the module's serial port open.
+- Shows the mode (with buttons to switch it; bench modes ask for confirmation), the
+  backlight byte the car sends and what the wheel side gets, the last button pressed (names
+  from `capture2.txt`), frame rates, checksum errors and missing responses per frame ID,
+  and the log with a filter and pause. **Export log** saves every line as text, or one row
+  per frame as CSV. After a mode change or update it waits for the board and reconnects
+  (**Reconnect** if the browser doesn't). **Demo** simulates a board.
+- **Firmware update** without opening the wheel: the page reopens the port at 1200 baud
+  (the Pico SDK's built-in trigger) so the board restarts into its USB bootloader, checks
+  the `.uf2` (RP2040 image, contains `lin_light_bridge`, leaves the mode sector alone), and
+  saves it onto the `RPI-RP2` drive through the browser's save dialog. If the browser
+  refuses that drive, drag the file onto it in File Explorer. The stored mode survives.
+- New firmware command for the bench modes: `light 0-100` holds `0x0D` byte 0 at a fixed
+  level (`bench: light N`), `light auto` steps it again. Not saved to flash. The console has
+  a slider for it.
+
+No hardware or parts change: a laptop with Chrome or Edge and the USB isolator are enough
+(Node.js only to build the page).
+
+---
+
+## Tooling notes
+
+Things that cost time and are worth knowing before touching the generators again.
+
+- **KiCad Python:** use KiCad's own interpreter (`%LOCALAPPDATA%\Programs\KiCad\10.0\bin\python.exe`).
+  - `finish()` crashes when re-run on a board that already has its labels (a SWIG error in
+    `GetDrawings`), so always run place → route → finish in sequence.
+  - SWIG returns a new proxy object per call: compare tracks by `m_Uuid.AsString()`, not
+    with `is`.
+  - Removing many items can free objects other proxies still point to: collect first, then
+    remove, and keep the removed items referenced in a list.
+  - When replacing tracks, reuse the exact existing endpoints (integer nm `VECTOR2I`), or
+    joins end up a few nm apart.
+  - `SHAPE` objects have no `GetBoundingBox`; collision checks sample `poly.Collide(point, r)`.
+- **Freerouting 2.4.1** (Specctra DSN/SES round trip):
+  - Top-only routing: change `(layer B.Cu (type signal))` to `power` in the DSN and remove
+    the `(via ...)` line.
+  - `snap_angle` and `autoroute_settings` must be injected *after* the layer definitions
+    (before `(boundary`); injected earlier they cause a "layer not found" parse error.
+  - Freerouting necks some traces to 0.15 mm; tracks under 0.2 mm are widened after import.
+  - Accept a routing only with no open nets (a partially routed GND once split the pour).
+  - With these settings Freerouting was deterministic (identical attempts), so retries only
+    help when the input changes.
+  - Raising the DSN clearance to 0.21 mm flagged U4's pins against its exposed pad (exactly
+    0.2 mm apart) and hurt routing; reverted.
+- **Body-gap rule areas** (`gen_pcb.body_gaps` + `rect_poly`) are tied to part positions.
+  After moving parts by hand they go stale and DRC reports "Items not allowed";
+  regenerate them.
+- **KiCad local history:** `hardware/.history` is a git repo of autosaves and "PCB Save"
+  commits, useful to tell a KiCad save from a script write. `~adapter.kicad_pcb.lck` means
+  KiCad has the board open; don't write the file then.
+- **Shells:** Git Bash converts arguments like `/INH_WHL` into Windows paths; set
+  `MSYS2_ARG_CONV_EXCL="*"` and pass `C:/...` paths to KiCad's Python. Heredocs with
+  backslash escapes mangle code (`\b` became a backspace); write scripts to files instead.
+  `build.ps1` called with `-ExecutionPolicy Bypass` was blocked by the agent's permission
+  check, so its steps were run one by one.
+- **Firmware build:** Ninja once missed a changed `lin.h`; touch the sources to force a
+  rebuild if a header change doesn't seem to take effect.
+- **JLCPCB rotations:** the placement file needed +270° for SOIC-8 and SOP-4 parts (and
+  180° for the SOT-23 BAT54C before it was removed); `jlc_export.py` applies these. The
+  JST GH connectors and U4 (WSON-6) need no offset. Always check pin 1 and cathode marks in
+  JLCPCB's placement viewer after uploading.

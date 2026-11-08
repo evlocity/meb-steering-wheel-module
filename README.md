@@ -8,9 +8,17 @@ the car actually sends, the backlight is on exactly while LIN traffic flows and
 goes dark when the bus sleeps.
 
 It also has a **sniff-only mode** (bypass closed, adapter only listens and logs over
-USB) for the first bring-up in the car.
+USB) for the first bring-up in the car, and a **bench-master mode** in which the board
+plays the car itself, so the buttons can be tested on the bench without a LIN tester.
 
 Source: [vwidtalk.com thread "I have real steering wheel buttons"](https://www.vwidtalk.com/threads/i-have-real-steering-wheel-buttons.18466/), pages 1–13, plus waldo22's raw capture [`capture2.txt`](capture2.txt) (p10).
+
+More documentation:
+
+* [`docs/ordering.md`](docs/ordering.md): the JLCPCB order, where every other part comes
+  from, what is still needed, and test equipment.
+* [`docs/design-log.md`](docs/design-log.md): how rev A got here, with the reason for each
+  design decision, the alternatives that were dropped, and tooling notes.
 
 ---
 
@@ -148,7 +156,7 @@ Payload bytes, brightness floor, the injection delay and the target frame ID are
 ### 2.4 Fail-safe bypass
 
 **K1** is a *normally-closed* (form-B) PhotoMOS across the cut. Unpowered, crashed
-(watchdog reset), during boot and in sniff-only mode, it joins the two LIN halves
+(watchdog reset), during boot and in the sniff and bench modes, it joins the two LIN halves
 back together. The buttons then work exactly as they do today, just without
 backlight. The firmware energises K1 (opens the bypass) only once both transceivers
 are in normal mode and the bus is idle, and only then starts the bridge (running
@@ -166,7 +174,7 @@ file so the schematic and the PCB can't drift apart:
 | File | |
 |---|---|
 | [`adapter.kicad_sch`](hardware/adapter.kicad_sch) | Schematic, A3. ERC: 0 violations. PDF: [`render/adapter_sch.pdf`](hardware/render/adapter_sch.pdf) |
-| [`adapter.kicad_pcb`](hardware/adapter.kicad_pcb) | 53.3 × 26.4 mm (the bottom edge is level with the module), 1.6 mm, 2 layers, no copper pour: GND is routed as traces like every other net (GND and KL30 0.4 mm, the rest 0.25 mm). All parts and silkscreen are on the top (the board name is on the back too), and most traces; the bottom carries the crossings (11 vias). Routing is generated, then finished by hand in KiCad. No traces run under a part's body on the top (rule areas between the pad rows). Traces run horizontal/vertical/45°, every join and via is snapped (no jogs or slivers), and branches (T-junctions) only occur on nets that connect three or more pins. No traces run between the module's socket rows (rule area): 5 V and GND go around its USB end. The car block (U2, U4) and the wheel block (U3, R1/D4) are about 7 mm apart, with K1 and D1 between them. DRC (all severities, schematic parity, tracks centred on vias): clean |
+| [`adapter.kicad_pcb`](hardware/adapter.kicad_pcb) | 53.3 × 26.4 mm (the bottom edge is level with the module), 1.6 mm, 2 layers, no copper pour: GND is routed as traces like every other net (GND and KL30 0.4 mm, the rest 0.25 mm). All parts and silkscreen are on the top (the board name is on the back too), and most traces. Net names are printed beside the traces: every bottom trace run (GND, VBAT, KL30) on the back silkscreen, and the GND traces on the top; the bottom carries the crossings (11 vias). Routing is generated, then finished by hand in KiCad. No traces run under a part's body on the top (rule areas between the pad rows). Traces run horizontal/vertical/45°, every join and via is snapped (no jogs or slivers), and branches (T-junctions) only occur on nets that connect three or more pins. No traces run between the module's socket rows (rule area): 5 V and GND go around its USB end. The car block (U2, U4) and the wheel block (U3, R1/D4) are about 7 mm apart, with K1 and D1 between them. DRC (all severities, schematic parity, tracks centred on vias): clean |
 | [`fab/`](hardware/fab/) | Gerbers + drill ([`adapter-gerbers.zip`](hardware/fab/adapter-gerbers.zip)), BOM, pick-and-place CSV |
 | [`render/`](hardware/render/) | `top.png`, `bottom.png` board renders |
 | [`lib/`](hardware/lib/) | Project symbol + footprint for the RP2040-Zero |
@@ -177,6 +185,13 @@ The routing in `adapter.kicad_pcb` is hand-finished, so after editing the board 
 `hardware\build.ps1 -ExportOnly` to refresh the fab files. A plain `build.ps1` run re-places and
 re-routes from `tools/netlist.py` and overwrites the hand routing; the part positions in
 `netlist.py` match the board.
+
+If you move traces, redo the net labels first (KiCad closed; they are the group "net labels"
+on the board and are replaced as a whole), then export:
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\KiCad\10.0\bin\python.exe" hardware\tools\gen_pcb.py labels
+```
 
 ### BOM
 
@@ -199,6 +214,7 @@ re-routes from `tools/netlist.py` and overwrites the hand routing; the part posi
 | J2 | JST **GH SM05B-GHS-TB** (1×5, LCSC C189896) | Wheel side. Mating plug: **GHR-05V-S** + SSHL-002T-P0.2. Pin 1 is not connected; the extra position stops the wheel plug from fitting J1. |
 
 JLCPCB places everything except the module's two sockets, which are soldered by hand.
+LCSC part numbers, the order and where to buy the rest: [`docs/ordering.md`](docs/ordering.md).
 
 No pull-up resistors on the transceiver RXD lines (open-drain): the firmware enables the
 RP2040's internal pull-ups on both.
@@ -220,10 +236,11 @@ GND, KL30a and SIG pass straight through the board. Only LIN is split.
 MCU pins: GP1/GP2/GP3 = U2 RXD/SLP_N/TXD, GP4 = K1 LED, GP5/GP6/GP7 = U3
 RXD/SLP_N/TXD. The order follows the transceiver pins so every trace fits on the top
 layer. **GP8 is the internal injection UART, so leave it unconnected.** GP0 is unused.
-If you plug in USB while the board is also powered from the car, U4 and the USB host
-both feed the module's 5 V pin. Waveshare's FAQ confirms that pin is wired straight to
-USB VBUS with no diode, so plug USB in only with KL30 disconnected (bench). To log in
-the car, put a USB isolator (or a cable with VBUS cut) between laptop and board.
+If you plug in USB while the board also has 12 V on KL30, U4 and the USB host both
+feed the module's 5 V pin. Waveshare's FAQ confirms that pin is wired straight to
+USB VBUS with no diode, so plug USB straight in only with KL30 disconnected. To log
+with 12 V connected (bench tests and the car), put a USB isolator (or a cable with
+VBUS cut) between laptop and board.
 
 Mounting: conformal coat, heat-shrink, and tape the board to the harness inside the
 wheel cavity, **away from the airbag deployment path and the clock spring**.
@@ -270,10 +287,10 @@ Swapping the original harness back restores stock.
 
 | File | Role |
 |---|---|
-| [`src/config.h`](firmware/src/config.h) | Pins, baud rate, light payload, timings, `SNIFF_ONLY` switch. |
+| [`src/config.h`](firmware/src/config.h) | Pins, baud rate, light payload, timings. |
 | [`src/lin.h`](firmware/src/lin.h) | PID parity + classic/enhanced checksum. |
-| [`src/bridge.c`](firmware/src/bridge.c) | Core 1 bit-level repeater. |
-| [`src/main.c`](firmware/src/main.c) | Core 0: car-side frame decoder, `0x0D` rewrite, sleep, watchdog, USB log. |
+| [`src/bridge.c`](firmware/src/bridge.c) | Core 1 bit-level repeater, and the wheel-side driver for the bench master. |
+| [`src/main.c`](firmware/src/main.c) | Core 0: car-side frame decoder, `0x0D` rewrite, bench-master schedule, sleep, watchdog, USB log and commands, mode stored in flash. |
 
 Build (this machine has Pico SDK 2.3.1 in `C:\Users\Windows\pico-sdk`, ARM GCC 14.2,
 CMake, Ninja and a prebuilt picotool; `PICO_SDK_PATH` and `picotool_DIR` are set as
@@ -301,25 +318,129 @@ C 0D 0B 7F 0B 3F 1E   -> W 0B F9 FF 3F AE
 (`1E` is the checksum from waldo22's capture. PID parity and the enhanced-checksum
 code were checked against all three captured `0x0D` frames.)
 
+Before it sleeps, the adapter prints the frames it still has buffered, then
+`sleep: go-to-sleep command` (the car sent `0x3C`) or `sleep: bus idle` (no traffic for 4 s).
+
+### Modes
+
+One firmware image, four modes. The mode is set in the same USB terminal and kept in
+the last 4 KB of the module's flash, so it survives power cycles and firmware updates
+(a UF2 only rewrites the blocks it contains). A module that was never set runs `bridge`.
+
+| Command | Mode |
+|---|---|
+| `mode bridge` | Normal operation: bypass open, `0x0D` rewritten. |
+| `mode sniff` | Passive listener: bypass stays closed, the bridge never starts, only logs. |
+| `mode bench1` | Bench master with the MQB frame, see below. |
+| `mode bench2` | Bench master with the ID's frame, see below. |
+| `light 0-100` / `light auto` | Bench modes only: hold `0x0D` byte 0 at a fixed level, or step again. Not saved. |
+| `status` | Prints the mode. It is also printed whenever a terminal connects. |
+
+A mode change prints `mode: … saved, restarting` and reboots into the new mode. Commands
+also work with USB power only (no 12 V): the board then sits in its sleep wait, which
+still takes commands. **Set `mode bridge` or `mode sniff` before installing the board in
+the car.**
+
+### Console app
+
+[`webapp/`](webapp/) is a browser front end for all of this (React + Chakra UI v3,
+Vite). It talks to the board over Web Serial, so it needs **Chrome or Edge** on a
+computer, served over HTTPS or from `localhost`.
+
+```bash
+npm --prefix webapp install
+```
+
+```bash
+npm --prefix webapp run build
+```
+
+Upload the contents of `webapp/dist/` to any static web host; the paths are relative, so
+a subfolder works too. `npm --prefix webapp run dev` serves it locally while editing.
+
+Open the page, click **Connect board** and pick the RP2040 in the browser's list. The
+page shows:
+
+* the mode, with buttons to switch it (bench modes ask for confirmation first);
+* the backlight byte the car sends and what the wheel side gets, plus a `light` slider
+  in the bench modes;
+* the last button pressed, named from `capture2.txt`;
+* frame rates, checksum errors and missing responses per frame ID;
+* the log, with a filter, pause and **Export log**: every line as text, or one row per
+  frame as CSV for a spreadsheet.
+
+**Firmware update** flashes a new `.uf2` without opening the wheel. The page restarts the
+board into its USB bootloader by reopening the port at 1200 baud (the Pico SDK's
+built-in trigger), then saves the file onto the `RPI-RP2` drive that appears. If the
+browser refuses to save onto that drive, drag the `.uf2` onto it in File Explorer
+instead. The page checks the file first: RP2040 image, contains `lin_light_bridge`,
+leaves the mode sector alone. The stored mode survives the update.
+
+After a mode change or an update, the page waits for the board and reconnects. If the
+browser doesn't reconnect by itself, click **Reconnect**. **Demo** runs a simulated
+board, so everything can be tried without hardware. Close other serial terminals first:
+only one program can have the port open.
+
+### Bench-master mode
+
+In `bench1`/`bench2` the board is the LIN master itself. The bypass stays closed and
+the bridge never starts. Every 20 ms it sends one frame on J2, in turn `0x0D` and
+header-only polls for the buttons' press frames `0x0E` and `0x0F` (PIDs `0x8E`,
+`0xCF`). Byte 0 of `0x0D` steps through `0x64`, `0x32`, `0x0B`, `0x00` every 3 s, logged
+as `bench: 0x0D byte 0 = 32`, unless `light` holds it at a fixed level. All frames, button responses included, show up in the
+normal `C …` log. A `sleep: bus idle` line means its own frames never reached the bus,
+usually because there is no 12 V on KL30.
+
+* `bench1` sends the MQB frame (`b F9 FF 3F`): one board, buttons on J2.
+* `bench2` sends the ID's frame (`b 7F b 3F`): the board plays the car for a second
+  board in `bridge` mode, which rewrites it.
+
+Guard against a forgotten bench mode in the car: after start-up the bench master
+listens for 1 s and only sends if the bus stays quiet. Once running, any break it
+didn't send itself stops it for good (until the next restart) and it prints
+`bench: stopped, another master is on the bus`. The board then just listens, with the
+bypass closed. If the car's bus happens to be asleep when the board powers up, its
+first frames can still wake the bus before the guard trips.
+
+Wiring, all GH pigtails:
+
+* 12 V from the bench supply on J1-2 (KL30a) and J1-4 (GND). Leave J1-3 unconnected:
+  the closed bypass puts it on the bus.
+* One board: buttons on J2.
+* Two boards: the second board's buttons on its J2, and this cable from the bench
+  master's J2 to its J1. KL30a and GND reach it through the cable.
+
+| Bench master J2 | Tested board J1 |
+|---|---|
+| 2 GND | 4 GND |
+| 3 LIN | 3 LIN |
+| 4 KL30a | 2 KL30a |
+
 ---
 
 ## 5. Bring-up plan
 
-1. **Bench, sniff-only** (`SNIFF_ONLY 1`): 12 V supply, a USB-LIN tester as master
-   on `LIN_CAR`, buttons on `LIN_WHL`. Bypass stays closed. Check the log decodes
-   `0x0D`/`0x8E`/`0xCF`.
-2. **Bench, bridge**: `SNIFF_ONLY 0`. Tester sends `0D 64 7F 64 3F`. The buttons
-   should light. Button presses from `0x8E` polls should reach the tester unchanged.
-   Scope both halves: header delay of a few µs (two transceiver delays), and on the
-   wheel side a full-length PID stop bit before the injected response starts. Then
-   send byte 0 = `0x00`, `0x0B`, `0x32`, `0x64` and check that the buttons dim in steps.
-3. **Car, sniff-only** (USB through an isolator, see §3): install, log a full drive
+All bench steps: 12 V supply, USB through the isolator (see §3), wiring as in §4
+"Bench-master mode".
+
+1. **Bench, buttons** (one board, `mode bench1`): the buttons should light and dim
+   in four steps as byte 0 changes. Press every button and check that the `C 8E` /
+   `C CF` lines change (`capture2.txt` lists the codes). This tests the wheel side,
+   U3's master pull-up and the MQB payload.
+2. **Bench, bridge** (two boards, or a USB-LIN tester as the car): the bench master runs
+   `mode bench2`. The tested board runs `mode sniff` first: its log should decode
+   `0x0D`/`0x8E`/`0xCF`. Then `mode bridge`: its log shows
+   `C 0D 64 7F 64 3F … -> W 64 F9 FF 3F …`, the buttons light and dim in steps, and
+   presses from the `0x8E` polls reach the bench master's log unchanged. Scope both
+   halves: header delay of a few µs (two transceiver delays), and on the wheel side a
+   full-length PID stop bit before the injected response starts.
+3. **Car, sniff-only** (`mode sniff`, USB through an isolator, see §3): install, log a full drive
    cycle. Move the brightness setting in the car from minimum to maximum, then switch
    the headlights on and off, and note byte 0 of each `C 0D` line. If it follows the
    setting, the buttons will too. That also gives the `0x0D` period. Confirm the
    bus sleeps (`0x3C`) and measure adapter sleep current (< 50 µA target). Also log a
    cold wake-up and look for `0x3C` frames addressed to J453 (NAD `0x0A`), see §6.
-4. **Car, bridge**: enable rewrite. Verify every button, heated wheel, Travel Assist
+4. **Car, bridge** (`mode bridge`): verify every button, heated wheel, Travel Assist
    + hands-on detection, no new DTCs (scan with VCDS/OBDeleven before and after), and
    the backlight going dark after lock.
 5. Tune `LIGHT_MIN` if the buttons are too dim at night.

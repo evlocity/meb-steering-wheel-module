@@ -3,6 +3,7 @@
   place  - new board: outline, footprints, nets (overwrites adapter.kicad_pcb)
   route  - export DSN, run Freerouting, import SES
   finish - silkscreen labels
+  labels [board] - only redo the net labels along the traces (safe on the hand-routed board)
 """
 import glob
 import math
@@ -576,6 +577,7 @@ def silk(board, text, x, y, size=0.8, right=False, angle=0, back=False):
     if right:
         t.SetHorizJustify(pcbnew.GR_TEXT_H_ALIGN_RIGHT)
     board.Add(t)
+    return t
 
 
 def place_refs(board):
@@ -619,6 +621,102 @@ def place_refs(board):
             print("no free spot for", fp.GetReference())
 
 
+LABEL_SPACING = 10.0  # mm between two labels of the same net on the same side
+_removed = []  # removed items stay referenced: SWIG frees them while other proxies still point to them
+
+
+def net_labels(board):
+    """Net names beside the traces: every trace run on the bottom, and the GND traces on the top.
+    Each label sits next to a straight segment, clear of pads, vias, other traces and silkscreen.
+    The labels form the group "net labels", which a re-run replaces. Returns the number placed."""
+    for g in list(board.Groups()):
+        if g.GetName() == "net labels":
+            for item in g.GetItems():
+                board.Remove(item)
+                _removed.append(item)
+            board.Remove(g)
+            _removed.append(g)
+    group = pcbnew.PCB_GROUP(board)
+    group.SetName("net labels")
+    board.Add(group)
+    x0, y0, x1, y1 = BOARD
+    mm = pcbnew.ToMM
+
+    def box(item, grow=0.0):
+        b = item.GetBoundingBox()
+        return (mm(b.GetLeft()) - grow, mm(b.GetTop()) - grow, mm(b.GetRight()) + grow, mm(b.GetBottom()) + grow)
+
+    def hits(a, b):
+        return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+    def seg_near(r, a, b, d):
+        """Segment a-b comes within d of rectangle r (sampled every 0.05 mm)."""
+        n = max(1, int(math.hypot(b[0] - a[0], b[1] - a[1]) / 0.05))
+        for i in range(n + 1):
+            x, y = a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n
+            if r[0] - d < x < r[2] + d and r[1] - d < y < r[3] + d:
+                return True
+        return False
+
+    placed = 0
+    vias = [t for t in board.GetTracks() if t.Type() == pcbnew.PCB_VIA_T]
+    for copper, silk_layer, crtyd, only in ((pcbnew.B_Cu, pcbnew.B_SilkS, pcbnew.B_CrtYd, None),
+                                            (pcbnew.F_Cu, pcbnew.F_SilkS, pcbnew.F_CrtYd, "/GND")):
+        tracks = [t for t in board.GetTracks() if t.Type() == pcbnew.PCB_TRACE_T and t.GetLayer() == copper]
+        segs = [((mm(t.GetStartX()), mm(t.GetStartY())), (mm(t.GetEndX()), mm(t.GetEndY())), mm(t.GetWidth()) / 2)
+                for t in tracks]
+        # Other text gets a wider margin, so a label never reads as part of a neighbouring word.
+        blocked = [box(v, 0.2) for v in vias]
+        blocked += [box(d, 0.4) for d in board.GetDrawings()
+                    if isinstance(d, pcbnew.PCB_TEXT) and d.GetLayer() == silk_layer]
+        for fp in board.GetFootprints():
+            blocked += [box(p, 0.2) for p in fp.Pads() if p.IsOnLayer(copper)]
+            blocked += [box(g, 0.1) for g in fp.GraphicalItems() if g.GetLayer() in (silk_layer, crtyd)]
+            blocked += [box(f, 0.4) for f in (fp.Reference(), fp.Value())
+                        if f.IsVisible() and f.GetLayer() == silk_layer]
+        done = []  # (net, x, y)
+        for t in sorted(tracks, key=lambda t: -t.GetLength()):
+            net = t.GetNetname()
+            (ax, ay), (bx, by), half = ((mm(t.GetStartX()), mm(t.GetStartY())),
+                                        (mm(t.GetEndX()), mm(t.GetEndY())), mm(t.GetWidth()) / 2)
+            horiz = abs(ay - by) < 0.001
+            if (only and net != only) or not (horiz or abs(ax - bx) < 0.001):
+                continue
+            cx, cy = (ax + bx) / 2, (ay + by) / 2
+            if any(n == net and math.hypot(cx - x, cy - y) < LABEL_SPACING for n, x, y in done):
+                continue
+            label = silk(board, net.lstrip("/"), cx, cy, angle=0 if horiz else 90, back=copper == pcbnew.B_Cu)
+            b = box(label)
+            along, across = (b[2] - b[0], b[3] - b[1]) if horiz else (b[3] - b[1], b[2] - b[0])
+            room = (abs(bx - ax) if horiz else abs(by - ay)) - along
+            off = half + 0.15 + across / 2
+            spots = [(s * 0.5 * k, side * off) for k in range(int(room / 1.0) + 1) for s in (1, -1)
+                     for side in (-1, 1)] if room >= 0 else []
+            for d_along, d_across in spots:
+                x, y = (cx + d_along, cy + d_across) if horiz else (cx + d_across, cy + d_along)
+                label.SetPosition(pt(x, y))
+                b = box(label)
+                if x0 + 0.3 <= b[0] and b[2] <= x1 - 0.3 and y0 + 0.3 <= b[1] and b[3] <= y1 - 0.3 \
+                        and not any(hits(b, o) for o in blocked) \
+                        and not any(seg_near(b, p, q, h + 0.1) for p, q, h in segs):
+                    blocked.append(box(label, 0.4))
+                    group.AddItem(label)
+                    done.append((net, x, y))
+                    placed += 1
+                    break
+            else:
+                board.Remove(label)
+                _removed.append(label)
+    return placed
+
+
+def labels():
+    path = sys.argv[2] if len(sys.argv) > 2 else PCB
+    board = pcbnew.LoadBoard(path)
+    print("net labels:", net_labels(board))
+    pcbnew.SaveBoard(path, board)
+
+
 def finish():
     board = pcbnew.LoadBoard(PCB)
     for z in list(board.Zones()):
@@ -646,10 +744,11 @@ def finish():
     silk(board, "ID LIN light adapter rev A", ux, uy + 1.0, angle=90)
     silk(board, "ID LIN light adapter rev A", ux, uy + 1.0, angle=90, back=True)
     place_refs(board)
+    net_labels(board)
 
     pcbnew.SaveBoard(PCB, board)
     print("finished")
 
 
 if __name__ == "__main__":
-    {"place": place, "route": route, "finish": finish}[sys.argv[1]]()
+    {"place": place, "route": route, "finish": finish, "labels": labels}[sys.argv[1]]()

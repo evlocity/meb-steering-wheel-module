@@ -1,7 +1,14 @@
 #pragma once
 
-// 1 = passive listener: bypass stays closed, bridge never starts, only logs.
-#define SNIFF_ONLY 0
+// The mode is set over USB serial and kept in flash (main.c):
+//   bridge  normal operation (default on a blank module)
+//   sniff   passive listener: bypass stays closed, bridge never starts, only logs
+//   bench1  bench test without a car: the board is the LIN master on J2 and sends the
+//           MQB light frame (buttons on J2); bypass closed, every frame is logged
+//   bench2  as bench1, but sends the ID's light frame: plays the car for a second board
+#define BENCH_SLOT_MS   20    // one frame per slot: 0x0D, then polls for 0x0E and 0x0F
+#define BENCH_STEP_MS   3000  // byte 0 steps through 0x64, 0x32, 0x0B, 0x00
+#define BENCH_LISTEN_MS 1000  // the bus must stay quiet this long before the bench master sends
 
 #define LIN_BAUD 19200
 
