@@ -59,7 +59,7 @@ export const en = {
     points: [
       "In car sim the board is a LIN master itself. In the car it would fight the car's gateway on the steering wheel bus: button presses, heated wheel and Travel Assist can fail and the car can log faults.",
       'Use it only on the bench, with the board powered from a bench supply and nothing but the buttons or a second board on J2.',
-      'Switch back to **Normal** or **Passive** before the board is installed. The mode is saved, so a board left in car sim stays in car sim after a restart.',
+      'Car sim is never saved: at every power-up the board starts in its saved mode (**Normal** or **Passive**), so you have to pick car sim again each time.',
     ],
     blockedTitle: 'Blocked: another LIN master is active',
     blockedText: (ago: string) =>
@@ -85,10 +85,10 @@ export const en = {
     footer: 'Changes apply right away but are not saved yet.',
     allDefaults: 'Reset all defaults',
     allDefaultsTitle: 'Reset all modules to their defaults?',
-    allDefaultsText: "Every module's settings go back to the defaults. Nothing is saved to flash until you click Save settings.",
+    allDefaultsText: "Every module's settings go back to the defaults. Nothing is saved to flash until you click Save to flash.",
     allDefaultsConfirm: 'Reset all',
     cancel: 'Cancel',
-    saveSettings: 'Save settings',
+    saveSettings: 'Save to flash',
     revert: 'Reset',
     revertHint: 'Undo the unsaved changes: back to the settings in flash',
   },

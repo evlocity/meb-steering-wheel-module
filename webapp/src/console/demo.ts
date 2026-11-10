@@ -88,6 +88,7 @@ class DemoBoard {
     this.out('commands:');
     this.out('  status                       mode, modules, settings saved or not');
     this.out('  mode normal|passive|carsim   operation mode; saves the settings and restarts');
+    this.out('                               (carsim is never saved: it lasts until power-off)');
     this.out('  save                         keep the current settings in flash');
     this.out('  revert                       undo unsaved changes (back to the settings in flash)');
     this.out('  defaults                     every module back to its defaults');
@@ -227,7 +228,7 @@ class DemoBoard {
         this.unsaved = false;
         this.out('settings: saved');
       } else if (w[0] === 'revert') {
-        this.live = { ...this.saved };
+        this.live = { ...this.saved, carlevel: this.live.carlevel, carframe: this.live.carframe };
         this.unsaved = false;
         this.status();
       } else if (w[0] === 'defaults') {
@@ -252,7 +253,7 @@ class DemoBoard {
           const err = this.setLight(w[1], w[2]);
           if (err) this.out(`error: backlight: ${err}`);
           else {
-            this.unsaved = true;
+            if (w[1] !== 'carlevel' && w[1] !== 'carframe') this.unsaved = true;
             this.out(this.moduleLine());
           }
         } else this.out('error: backlight: expected: on, off, defaults or <setting> <value>');
@@ -261,10 +262,13 @@ class DemoBoard {
   }
 
   private restart(mode: Mode) {
-    this.out(`mode: ${mode} saved, restarting`);
+    this.out(mode === 'carsim' ? `mode: ${mode} until power-off, restarting` : `mode: ${mode} saved, restarting`);
     this.saved = { ...this.live };
     this.unsaved = false;
     this.mode = mode;
+    // carsim settings are RAM-only on the board: back to their defaults after the restart
+    this.live.carlevel = LIGHT_DEFAULTS.carlevel;
+    this.live.carframe = LIGHT_DEFAULTS.carframe;
     const link = this.link;
     this.stop();
     setTimeout(() => link && store.lost(link), 30);

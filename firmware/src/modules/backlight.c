@@ -18,15 +18,17 @@ enum { FOLLOW, FIXED };
 enum { FRAME_ID, FRAME_MQB };
 
 typedef struct {
-    uint8_t mode;      // FOLLOW: copy the car's brightness; FIXED: always `level`
-    uint8_t min;       // floor in FOLLOW mode
-    uint8_t level;     // brightness in FIXED mode
-    uint8_t carlevel;  // carsim: brightness the car sends, or STEPS
-    uint8_t carframe;  // carsim: send 0x0D as the ID does, or already in the MQB format
+    uint8_t mode;   // FOLLOW: copy the car's brightness; FIXED: always `level`
+    uint8_t min;    // floor in FOLLOW mode
+    uint8_t level;  // brightness in FIXED mode
 } backlight_settings_t;
 
 static backlight_settings_t s;
-static const backlight_settings_t defaults = {FOLLOW, 0, LIGHT_MAX, STEPS, FRAME_MQB};
+static const backlight_settings_t defaults = {FOLLOW, 0, LIGHT_MAX};
+
+// Carsim settings live in RAM only, like the carsim mode: never saved, back to these at start-up.
+static uint8_t carlevel = STEPS;      // brightness the car sends, or STEPS
+static uint8_t carframe = FRAME_MQB;  // send 0x0D as the ID does, or already in the MQB format
 static const uint8_t ids[] = {LIGHT_ID};
 static const uint8_t car_steps[] = {100, 50, 11, 0};
 
@@ -60,13 +62,13 @@ static void observe(const lin_frame_t *f) {
 static int carsim(uint8_t id, uint8_t *data) {
     static int last = -1;
     (void)id;
-    uint8_t b = s.carlevel;
+    uint8_t b = carlevel;
     if (b == STEPS) b = car_steps[time_us_32() / (STEP_MS * 1000u) % count_of(car_steps)];
     if (b != last) {
         printf("backlight: car brightness %u\n", b);
         last = b;
     }
-    if (s.carframe == FRAME_MQB) return mqb_frame(wheel_level(b), data);
+    if (carframe == FRAME_MQB) return mqb_frame(wheel_level(b), data);
     data[0] = b;
     data[1] = 0x7F;
     data[2] = b;
@@ -76,9 +78,9 @@ static int carsim(uint8_t id, uint8_t *data) {
 
 static void print(void) {
     printf(" mode=%s min=%u level=%u carlevel=", s.mode == FIXED ? "fixed" : "follow", s.min, s.level);
-    if (s.carlevel == STEPS) printf("steps");
-    else printf("%u", s.carlevel);
-    printf(" carframe=%s", s.carframe == FRAME_ID ? "id" : "mqb");
+    if (carlevel == STEPS) printf("steps");
+    else printf("%u", carlevel);
+    printf(" carframe=%s", carframe == FRAME_ID ? "id" : "mqb");
 }
 
 static bool parse_level(const char *v, uint8_t *out) {
@@ -99,11 +101,11 @@ static const char *set(const char *key, const char *v) {
     } else if (strcmp(key, "level") == 0) {
         if (!parse_level(v, &s.level)) return "level is 0-100";
     } else if (strcmp(key, "carlevel") == 0) {
-        if (strcmp(v, "steps") == 0) s.carlevel = STEPS;
-        else if (!parse_level(v, &s.carlevel)) return "carlevel is steps or 0-100";
+        if (strcmp(v, "steps") == 0) carlevel = STEPS;
+        else if (!parse_level(v, &carlevel)) return "carlevel is steps or 0-100";
     } else if (strcmp(key, "carframe") == 0) {
-        if (strcmp(v, "id") == 0) s.carframe = FRAME_ID;
-        else if (strcmp(v, "mqb") == 0) s.carframe = FRAME_MQB;
+        if (strcmp(v, "id") == 0) carframe = FRAME_ID;
+        else if (strcmp(v, "mqb") == 0) carframe = FRAME_MQB;
         else return "carframe is id or mqb";
     } else {
         return "settings are mode, min, level, carlevel, carframe";
@@ -125,7 +127,7 @@ const module_t backlight_module = {
     .summary = "MQB format",
     .help = help,
     .key = 1,
-    .version = 1,
+    .version = 2,
     .default_on = true,
     .settings = &s,
     .defaults = &defaults,

@@ -375,7 +375,7 @@ The **operation mode** sets what the board as a whole does on the bus:
 |---|---|
 | `normal` | Sits in the LIN wire: bypass open, the bridge runs, modules rewrite their frames. A module that was never set up starts here. |
 | `passive` | Bypass closed, transmits nothing. Modules only observe; every frame is logged. |
-| `carsim` | Bench only: the board plays the car on J2, see "Carsim (bench)" below. |
+| `carsim` | Bench only: the board plays the car on J2, see "Carsim (bench)" below. Never saved: it lasts until power-off. |
 
 Each feature is a **module** that can be switched on and off and has its own settings.
 What a module does depends on the operation mode: in `normal` it replaces the frames it owns
@@ -389,8 +389,11 @@ way the car would. There is one module so far:
 | `mode follow\|fixed` | `follow` | `follow` copies the car's brightness (byte 0, clamped to 100); `fixed` always sends `level`. |
 | `min 0-100` | `0` | Lowest brightness in `follow` mode, to keep the buttons faintly lit when the car sends 0. |
 | `level 0-100` | `100` | Brightness in `fixed` mode. |
-| `carlevel steps\|0-100` | `steps` | Carsim: the brightness the simulated car sends. `steps` cycles 100, 50, 11, 0 every 3 s. |
-| `carframe id\|mqb` | `mqb` | Carsim: send `0x0D` as the ID does (`b 7F b 3F`, for a second board), or as this module rewrites it (`b F9 FF 3F`, buttons straight on J2). |
+| `carlevel steps\|0-100` | `steps` | Carsim: the brightness the simulated car sends. `steps` cycles 100, 50, 11, 0 every 3 s. Not saved (see below). |
+| `carframe id\|mqb` | `mqb` | Carsim: send `0x0D` as the ID does (`b 7F b 3F`, for a second board), or as this module rewrites it (`b F9 FF 3F`, buttons straight on J2). Not saved (see below). |
+
+The carsim settings are never saved, like the carsim mode itself: they start at their
+defaults after every restart, and changing them is no unsaved change.
 
 Commands, in the same USB terminal:
 
@@ -398,7 +401,7 @@ Commands, in the same USB terminal:
 |---|---|
 | `status` | Operation mode, every module with its settings, and whether they're saved. Also printed whenever a terminal connects. |
 | `help` | All commands and modules. |
-| `mode normal\|passive\|carsim` | Saves everything and restarts in that operation mode (`mode: … saved, restarting`). |
+| `mode normal\|passive\|carsim` | Saves everything and restarts in that operation mode (`mode: … saved, restarting`). `carsim` saves the module settings but not the mode (`mode: carsim until power-off, restarting`). |
 | `backlight` | The module's settings and what they do. |
 | `backlight on\|off` | Switch the module on or off. |
 | `backlight min 10` | Change a setting. |
@@ -421,8 +424,9 @@ Settings live in the last 4 KB of the module's flash, so they survive power cycl
 firmware updates (a UF2 only rewrites the blocks it contains). Each module has its own
 record with a version number. If a firmware update changes a module's settings, that
 module starts from its defaults. Commands also work with USB power only (no 12 V): the
-board then sits in its sleep wait, which still takes commands. **Set `mode normal` or
-`mode passive` before installing the board in the car.**
+board then sits in its sleep wait, which still takes commands. Carsim is never stored:
+the board keeps it across its own restarts (it carries it in a watchdog scratch register),
+but every power-up starts in the saved `normal` or `passive` mode.
 
 To add a module: write `src/modules/<name>.c` with a `module_t` (see
 [`module.h`](firmware/src/module.h)), give it an unused `key`, and list it in
@@ -467,7 +471,7 @@ page shows:
   the app. An inactive module is greyed out and its settings are locked. The list stays
   visible, greyed out, as last seen while no board is connected. **All defaults** (asks
   to confirm) sits next to the title. Below the cards, the footer turns orange while there
-  are unsaved changes, with **Reset** (undo them) and **Save settings**;
+  are unsaved changes, with **Reset** (undo them) and **Save to flash**;
 * the backlight byte received from the car (or simulated in carsim) and what the wheel receives;
 * the last button pressed, named from `capture2.txt`;
 * frame rates, checksum errors and missing responses per frame ID;
@@ -490,7 +494,9 @@ only one program can have the port open.
 
 ### Carsim (bench)
 
-In `mode carsim` the board is the LIN master itself. The bypass stays closed and the
+In `mode carsim` the board is the LIN master itself. It is a temporary mode: it is never
+written to flash, so after a power-off the board starts in its saved mode again and
+carsim has to be picked again. The bypass stays closed and the
 bridge never starts. Every 20 ms it sends one frame on J2: in turn the frames the
 modules send as the car (the backlight module: `0x0D`), then header-only polls for the
 buttons' press frames `0x0E` and `0x0F` (PIDs `0x8E`, `0xCF`). With the backlight module's
@@ -505,7 +511,7 @@ means its own frames never reached the bus, usually because there is no 12 V on 
   `mode normal`, which then does the rewrite.
 * `backlight off` leaves `0x0D` out of the schedule.
 
-Guard against a forgotten carsim in the car: after start-up the board listens for 1 s
+Guard against another master on the bus: after start-up the board listens for 1 s
 and only sends if the bus stays quiet. Once running, any break it didn't send itself
 stops it for good (until the next restart) and it prints
 `carsim: stopped, another master is on the bus`. The board then just listens, with the

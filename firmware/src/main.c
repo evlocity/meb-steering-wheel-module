@@ -13,6 +13,10 @@
 #include "pico/stdlib.h"
 #include "settings.h"
 
+// Car sim survives a restart only through this watchdog scratch register, which a
+// power-off clears; it is cleared at start-up so a crash also falls back to the saved mode.
+#define CARSIM_MAGIC 0x4D495343u  // "CSIM"
+
 operation_mode_t g_mode;
 const char *const mode_names[MODE_COUNT] = {"normal", "passive", "carsim"};
 
@@ -56,14 +60,20 @@ static void start_bridge(void) {
     bus_set_rewrite(true);
 }
 
-void system_switch_mode(operation_mode_t mode) {
-    printf("mode: %s saved, restarting\n", mode_names[mode]);
-    bus_stop();
-    release_bus();
-    settings_save(mode);
-    sleep_ms(20);  // let USB send the line
+static void restart(bool carsim) {
+    watchdog_hw->scratch[0] = carsim ? CARSIM_MAGIC : 0;
     watchdog_reboot(0, 0, 0);
     for (;;) tight_loop_contents();
+}
+
+void system_switch_mode(operation_mode_t mode) {
+    printf(mode == MODE_CARSIM ? "mode: %s until power-off, restarting\n" : "mode: %s saved, restarting\n",
+           mode_names[mode]);
+    bus_stop();
+    release_bus();
+    settings_save(mode);  // module settings; the stored mode stays as it is for car sim
+    sleep_ms(20);         // let USB send the line
+    restart(mode == MODE_CARSIM);
 }
 
 static void go_to_sleep(void) {
@@ -85,12 +95,13 @@ static void go_to_sleep(void) {
         console_poll();
         watchdog_update();
     }
-    watchdog_reboot(0, 0, 0);
-    for (;;) tight_loop_contents();
+    restart(g_mode == MODE_CARSIM);  // still the same power-up
 }
 
 int main(void) {
     settings_load();
+    if (watchdog_hw->scratch[0] == CARSIM_MAGIC) g_mode = MODE_CARSIM;
+    watchdog_hw->scratch[0] = 0;
     init_pins();
     bus_init();
     bus_update_owners();

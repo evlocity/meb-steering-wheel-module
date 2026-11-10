@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Badge, Box, Button, Container, Flex, Grid, GridItem, Heading, Spacer, Stack } from '@chakra-ui/react';
 import { CirclePlay, Cpu, Unplug, Usb } from 'lucide-react';
 import { demo } from './console/demo';
@@ -41,6 +41,15 @@ export function App() {
   const s = useConsole();
   const [firmwareOpen, setFirmwareOpen] = useState(false);
   const connected = !!s.link;
+  const unsaved = connected && s.settingsSaved === false;
+
+  // The browser asks before closing or reloading the page while settings are unsaved.
+  useEffect(() => {
+    if (!unsaved) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [unsaved]);
 
   return (
     <Box minH="100vh" bg="gray.200">

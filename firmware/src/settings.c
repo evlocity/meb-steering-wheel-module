@@ -26,6 +26,7 @@ typedef struct {
 
 static uint8_t buf[SETTINGS_MAX];
 static bool unsaved;
+static operation_mode_t saved_mode;  // the mode in flash, never car sim
 
 static uint32_t crc32(const uint8_t *p, unsigned n) {
     uint32_t c = 0xFFFFFFFFu;
@@ -46,7 +47,7 @@ void settings_defaults(void) {
 
 void settings_load(void) {
     settings_defaults();
-    g_mode = MODE_NORMAL;
+    g_mode = saved_mode = MODE_NORMAL;
 
     const uint8_t *flash = (const uint8_t *)(XIP_BASE + SETTINGS_OFFSET);
     header_t h;
@@ -55,7 +56,7 @@ void settings_load(void) {
     const uint8_t *rec = flash + sizeof h, *end = rec + h.len;
     if (crc32(rec, h.len) != h.crc) return;
 
-    if (h.mode < MODE_COUNT) g_mode = (operation_mode_t)h.mode;
+    if (h.mode < MODE_COUNT && h.mode != MODE_CARSIM) g_mode = saved_mode = (operation_mode_t)h.mode;
     while (end - rec >= 4 && end - rec >= 4 + rec[3]) {
         uint8_t key = rec[0], version = rec[1], on = rec[2], size = rec[3];
         for (unsigned i = 0; i < module_count; i++) {
@@ -69,6 +70,7 @@ void settings_load(void) {
 }
 
 bool settings_save(operation_mode_t mode) {
+    if (mode == MODE_CARSIM) mode = saved_mode;
     memset(buf, 0xFF, sizeof buf);
     unsigned len = sizeof(header_t);
     for (unsigned i = 0; i < module_count; i++) {
@@ -99,7 +101,8 @@ bool settings_save(operation_mode_t mode) {
     watchdog_enable(WATCHDOG_MS, true);
 
     bool ok = memcmp((const void *)(XIP_BASE + SETTINGS_OFFSET), buf, len) == 0;
-    if (ok && mode == g_mode) unsaved = false;
+    if (ok) saved_mode = mode;
+    if (ok && (mode == g_mode || g_mode == MODE_CARSIM)) unsaved = false;
     return ok;
 }
 

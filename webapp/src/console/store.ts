@@ -373,7 +373,7 @@ class ConsoleStore {
 
   private onMessage(line: string): LogKind {
     let m: RegExpMatchArray | null;
-    if ((m = line.match(/^mode: (\w+) saved, restarting/))) {
+    if ((m = line.match(/^mode: (\w+) (?:saved|until power-off), restarting/))) {
       this.restarting = m[1] as Mode;
       this.setNotice({ status: 'info', text: t.notices.restarting });
     } else if ((m = line.match(/^mode: already (\w+)/))) {
@@ -460,7 +460,10 @@ class ConsoleStore {
       const e = this.log[i];
       if (e.kind !== 'tx') continue;
       const words = e.text.slice(2).trim().split(/\s+/);
-      return this.modules.has(words[0]) && words.length >= 2;
+      const mod = this.modules.get(words[0]);
+      if (!mod || words.length < 2) return false;
+      // carsim settings are never saved by the firmware, so they leave nothing unsaved
+      return !(words.length === 3 && mod.help.get(words[1])?.desc.startsWith('carsim:'));
     }
     return false;
   }

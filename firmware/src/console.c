@@ -32,6 +32,7 @@ static void print_help(void) {
     printf("commands:\n"
            "  status                       mode, modules, settings saved or not\n"
            "  mode normal|passive|carsim   operation mode; saves the settings and restarts\n"
+           "                               (carsim is never saved: it lasts until power-off)\n"
            "  save                         keep the current settings in flash\n"
            "  revert                       undo unsaved changes (back to the settings in flash)\n"
            "  defaults                     every module back to its defaults\n"
@@ -47,6 +48,15 @@ static void print_module_help(const module_t *m) {
     print_module(m);
     printf("  %s\n", m->summary);
     for (const char *const *line = m->help; line && *line; line++) printf("  %s %s\n", m->name, *line);
+}
+
+// "carsim:" settings are not stored, so changing them leaves nothing to save.
+static bool carsim_setting(const module_t *m, const char *key) {
+    size_t n = strlen(key);
+    for (const char *const *line = m->help; line && *line; line++) {
+        if (strncmp(*line, key, n) == 0 && (*line)[n] == ' ') return strstr(*line, "  carsim:") != NULL;
+    }
+    return false;
 }
 
 static void module_command(const module_t *m, const char *key, const char *value) {
@@ -67,7 +77,7 @@ static void module_command(const module_t *m, const char *key, const char *value
             return;
         }
     }
-    settings_changed();
+    if (!value || !carsim_setting(m, key)) settings_changed();
     print_module(m);
 }
 

@@ -14,7 +14,9 @@ typedef struct module {
     const char *summary;  // one line for help
     // One line per setting, NULL-terminated: "<key> <spec>  <description>", spec like
     // follow|fixed or 0-100. The description is optional; "carsim:" in front marks a
-    // carsim-only setting, "<x>:" one that only matters while the module's mode is <x>.
+    // carsim-only setting (kept out of `settings`: like the carsim mode it is never saved,
+    // and changing it is no unsaved change), "<x>:" one that only matters while the
+    // module's mode is <x>.
     // Continuation lines are indented. The console app builds its controls from these.
     const char *const *help;
 
