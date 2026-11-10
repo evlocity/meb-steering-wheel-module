@@ -3,12 +3,15 @@ import {
   KEYS_0E,
   KEYS_0F,
   KEY_0F_IDLE,
+  OPERATION_MODES,
   hex,
   lightFormat,
+  moduleLabel,
   parseFrameLine,
   type FrameCheck,
   type Mode,
 } from './lin';
+import { t } from '../i18n';
 
 export type LogKind = '' | 'tx' | 'event' | 'key' | 'warn' | 'bad' | 'light';
 
@@ -59,7 +62,45 @@ export interface KeyPress {
   at: number;
 }
 
+/** One setting of a module, as the firmware's `<module>` help describes it. */
+export interface SettingHelp {
+  spec: string; // e.g. "follow|fixed", "0-100", "steps|0-100"
+  desc: string;
+}
+
+export interface ModuleInfo {
+  name: string;
+  on: boolean;
+  settings: [string, string][]; // in the firmware's order
+  summary: string;
+  help: Map<string, SettingHelp>;
+}
+
 const LOG_KEEP_MAX = 500_000; // about 1.5 h of traffic
+const MODULES_CACHE_KEY = 'lin-console:modules';
+
+type CachedModule = Omit<ModuleInfo, 'help'> & { help: [string, SettingHelp][] };
+
+function loadCachedModules(): ModuleInfo[] {
+  try {
+    const raw = localStorage.getItem(MODULES_CACHE_KEY);
+    const list = raw ? (JSON.parse(raw) as CachedModule[]) : [];
+    return list.map((m) => ({ ...m, help: new Map(m.help) }));
+  } catch {
+    return [];
+  }
+}
+export interface ToastMsg {
+  status: Notice['status'];
+  text: string;
+}
+
+/** A command whose reply gets a toast: the reply line tells whether it worked. */
+type Pending =
+  | { kind: 'save' | 'defaults' | 'revert' }
+  | { kind: 'on' | 'off' | 'module-defaults'; module: string };
+
+const NOT_MODULES = new Set(['mode', 'settings', 'carsim', 'error', 'sleep', 'commands', 'modules']);
 
 class ConsoleStore {
   link: Link | null = null;
@@ -70,9 +111,12 @@ class ConsoleStore {
   notice: Notice | null = null;
 
   mode: Mode | null = null;
-  benchState: string | null = null;
-  benchLight: 'auto' | number | null = null;
-  benchLevel: number | null = null;
+  carsimState: string | null = null;
+  modules = new Map<string, ModuleInfo>();
+  /** The modules seen last time, so the list stays visible while no board is connected. */
+  cachedModules: ModuleInfo[] = loadCachedModules();
+  settingsSaved: boolean | null = null;
+  carBrightness: number | null = null; // what the simulated car sends (carsim)
 
   frames = new Map<number, FrameStat>();
   total = 0;
@@ -84,7 +128,6 @@ class ConsoleStore {
   lastKey: KeyPress | null = null;
   keyHeld = false;
   recentKeys: KeyPress[] = [];
-  taBit: boolean | null = null;
 
   log: LogEntry[] = [];
   logTrimmed = 0;
@@ -92,11 +135,20 @@ class ConsoleStore {
   version = 0;
   private held0E = 0;
   private held0F = KEY_0F_IDLE;
+  private heldTA = false;
   private rate: number[] = [];
   private dirty = true;
   private listeners = new Set<() => void>();
   private logListeners = new Set<(entries: LogEntry[]) => void>();
+  private toastListeners = new Set<(t: ToastMsg) => void>();
+  private pending: Pending | null = null;
   private pendingLog: LogEntry[] = [];
+  private helpSection: 'commands' | 'modules' | null = null;
+  private lastModuleLine: string | null = null;
+  private lastHelpKey: { module: string; key: string } | null = null;
+  private introSent = false;
+  private noticeTimer: number | undefined;
+  private cacheTimer: number | undefined;
 
   constructor() {
     setInterval(() => this.tick(), 100);
@@ -133,9 +185,44 @@ class ConsoleStore {
     this.dirty = true;
   }
 
+  private cacheModules() {
+    window.clearTimeout(this.cacheTimer);
+    this.cacheTimer = window.setTimeout(() => {
+      this.cachedModules = [...this.modules.values()].map((m) => ({ ...m, help: new Map(m.help) }));
+      try {
+        const list: CachedModule[] = this.cachedModules.map((m) => ({ ...m, help: [...m.help] }));
+        localStorage.setItem(MODULES_CACHE_KEY, JSON.stringify(list));
+      } catch {
+        // storage blocked (private window): the list just isn't remembered
+      }
+    }, 500);
+  }
+
   framesPerSecond(now = performance.now()) {
     while (this.rate.length && now - this.rate[0] > 1000) this.rate.shift();
     return this.rate.length;
+  }
+
+  onToast(fn: (t: ToastMsg) => void) {
+    this.toastListeners.add(fn);
+    return () => {
+      this.toastListeners.delete(fn);
+    };
+  }
+
+  /** A short message that goes away by itself (unlike `notice`, which follows the connection state). */
+  toast(status: ToastMsg['status'], text: string) {
+    this.toastListeners.forEach((fn) => fn({ status, text }));
+  }
+
+  private pendingFor(cmd: string): Pending | null {
+    const w = cmd.trim().split(/\s+/);
+    if (w.length === 1 && (w[0] === 'save' || w[0] === 'defaults' || w[0] === 'revert')) return { kind: w[0] };
+    if (w.length === 2 && this.modules.has(w[0])) {
+      if (w[1] === 'on' || w[1] === 'off') return { kind: w[1], module: w[0] };
+      if (w[1] === 'defaults') return { kind: 'module-defaults', module: w[0] };
+    }
+    return null;
   }
 
   // ---- connection ----------------------------------------------------------
@@ -145,7 +232,7 @@ class ConsoleStore {
     this.connectedAt = Date.now();
     this.resetBoard();
     if (!this.updating) this.notice = null;
-    this.addLog(link.kind === 'demo' ? 'demo board connected (simulated)' : 'connected', 'event');
+    this.addLog(link.kind === 'demo' ? t.log.demoConnected : t.log.connected, 'event');
     this.changed();
   }
 
@@ -154,14 +241,14 @@ class ConsoleStore {
     if (this.link !== link) return;
     this.link = null;
     if (this.updating) {
-      this.addLog('board restarting into update mode', 'event');
-      this.notice = { status: 'info', text: 'The board is in update mode. Finish the firmware update to bring it back.' };
+      this.addLog(t.log.restartingIntoUpdate, 'event');
+      this.notice = { status: 'info', text: t.notices.inUpdateMode };
     } else if (this.restarting) {
-      this.addLog('board restarting…', 'event');
+      this.addLog(t.log.restarting, 'event');
     } else {
-      this.addLog('disconnected', 'event');
+      this.addLog(t.log.disconnected, 'event');
       if (this.want) {
-        this.notice = { status: 'warning', text: 'The board disconnected. It reconnects automatically when it comes back.' };
+        this.notice = { status: 'warning', text: t.notices.disconnected };
       }
     }
     this.changed();
@@ -175,7 +262,7 @@ class ConsoleStore {
     const link = this.link;
     this.link = null;
     if (link) await link.close();
-    this.addLog('disconnected', 'event');
+    this.addLog(t.log.disconnected, 'event');
     this.notice = null;
     this.changed();
   }
@@ -184,24 +271,32 @@ class ConsoleStore {
     const link = this.link;
     if (!link) return;
     this.addLog('> ' + cmd, 'tx');
+    this.pending = this.pendingFor(cmd);
     try {
       await link.write(cmd + '\n');
     } catch (e) {
-      this.addLog('! could not send: ' + (e as Error).message, 'bad');
+      this.addLog(t.log.couldNotSend((e as Error).message), 'bad');
     }
     this.changed();
   }
 
-  setNotice(n: Notice | null) {
+  setNotice(n: Notice | null, ms = 0) {
+    window.clearTimeout(this.noticeTimer);
     this.notice = n;
+    if (n && ms) {
+      this.noticeTimer = window.setTimeout(() => {
+        if (this.notice === n) this.setNotice(null);
+      }, ms);
+    }
     this.changed();
   }
 
   private resetBoard() {
     this.mode = null;
-    this.benchState = null;
-    this.benchLight = null;
-    this.benchLevel = null;
+    this.carsimState = null;
+    this.modules = new Map();
+    this.settingsSaved = null;
+    this.carBrightness = null;
     this.frames.clear();
     this.total = 0;
     this.badFrames = 0;
@@ -213,9 +308,27 @@ class ConsoleStore {
     this.lastKey = null;
     this.keyHeld = false;
     this.recentKeys = [];
-    this.taBit = null;
+    this.heldTA = false;
     this.held0E = 0;
     this.held0F = KEY_0F_IDLE;
+    this.helpSection = null;
+    this.lastModuleLine = null;
+    this.lastHelpKey = null;
+    this.introSent = false;
+  }
+
+  /** After the first status block: ask for the module list and each module's settings help. */
+  private sendIntro() {
+    if (this.introSent || !this.link) return;
+    this.introSent = true;
+    const link = this.link;
+    void (async () => {
+      await this.send('help');
+      for (const name of this.modules.keys()) {
+        if (this.link !== link) return;
+        await this.send(name);
+      }
+    })();
   }
 
   // ---- log -----------------------------------------------------------------
@@ -245,51 +358,137 @@ class ConsoleStore {
     if (!line.trim()) return;
     let kind: LogKind = 'event';
     let routine = false;
-    let m: RegExpMatchArray | null;
     if (line.startsWith('C ')) {
       ({ kind, routine } = this.onFrame(line));
-    } else if ((m = line.match(/^mode: (\w+) saved, restarting/))) {
+    } else if (line.startsWith('  ')) {
+      this.onIndented(line);
+      kind = '';
+    } else {
+      this.helpSection = null;
+      kind = this.onMessage(line);
+    }
+    this.addLog(line, kind, routine);
+    this.changed();
+  }
+
+  private onMessage(line: string): LogKind {
+    let m: RegExpMatchArray | null;
+    if ((m = line.match(/^mode: (\w+) saved, restarting/))) {
       this.restarting = m[1] as Mode;
-      this.notice = { status: 'info', text: `The board is restarting in ${m[1]} mode…` };
+      this.setNotice({ status: 'info', text: t.notices.restartingIn(m[1]) });
     } else if ((m = line.match(/^mode: already (\w+)/))) {
       this.mode = m[1] as Mode;
-    } else if ((m = line.match(/^mode: (\w+)(?: \((.*)\))?$/))) {
+    } else if ((m = line.match(/^mode: (\w+)(?: \((.*)\))?$/)) && OPERATION_MODES.includes(m[1] as Mode)) {
       this.mode = m[1] as Mode;
+      this.carsimState = m[1] === 'carsim' ? (m[2] ?? null) : null;
       if (this.restarting) {
         this.restarting = null;
-        this.notice = null;
+        this.setNotice(null);
       }
       if (this.updating) {
         this.updating = false;
-        this.notice = { status: 'success', text: `Firmware updated. The board is back in ${m[1]} mode.` };
+        this.setNotice({ status: 'success', text: t.notices.firmwareUpdated(m[1]) }, 15_000);
       }
-      const extra = m[2]?.match(/^(.*), light (auto|\d+)$/);
-      this.benchState = extra ? extra[1] : null;
-      this.benchLight = extra ? (extra[2] === 'auto' ? 'auto' : Number(extra[2])) : null;
-    } else if (line.startsWith('commands:')) {
-      kind = '';
-    } else if ((m = line.match(/^bench: 0x0D byte 0 = ([0-9A-F]{2})/))) {
-      this.benchLevel = parseInt(m[1], 16);
-      kind = 'light';
-    } else if (line === 'bench: bus quiet, sending') {
-      this.benchState = 'sending';
-    } else if (line.startsWith('bench: stopped')) {
-      this.benchState = line.slice('bench: '.length);
-      kind = 'bad';
-    } else if ((m = line.match(/^bench: light (auto|\d+)$/))) {
-      this.benchLight = m[1] === 'auto' ? 'auto' : Number(m[1]);
-      if (this.benchLight !== 'auto') this.benchLevel = this.benchLight;
-      kind = 'light';
+    } else if ((m = line.match(/^settings: (saved|not saved|save failed)$/))) {
+      const p = this.pending;
+      this.pending = null;
+      if (m[1] === 'save failed') {
+        this.toast('error', t.toasts.saveFailed);
+        return 'bad';
+      }
+      if (p?.kind === 'save' && m[1] === 'saved') this.toast('success', t.toasts.saved);
+      if (p?.kind === 'defaults') this.toast('success', t.toasts.allDefaults);
+      if (p?.kind === 'revert' && m[1] === 'saved') this.toast('success', t.toasts.reverted);
+      this.settingsSaved = m[1] === 'saved';
+      setTimeout(() => this.sendIntro(), 0); // the status block ends with this line; log it first
+    } else if ((m = line.match(/^carsim: (.*)$/))) {
+      this.carsimState = m[1] === 'bus quiet, sending' ? 'sending' : m[1];
+      if (m[1].startsWith('stopped')) return 'bad';
+    } else if ((m = line.match(/^(?:backlight|light): car brightness (\d+)$/))) {
+      this.carBrightness = Number(m[1]);
+      return 'light';
+    } else if ((m = line.match(/^([a-z][\w-]*): (on|off)((?: [\w-]+=\S+)*)\s*$/)) && !NOT_MODULES.has(m[1])) {
+      const name = m[1];
+      const settings = m[3]
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((kv) => kv.split('=') as [string, string]);
+      const old = this.modules.get(name);
+      this.modules.set(name, {
+        name,
+        on: m[2] === 'on',
+        settings,
+        summary: old?.summary ?? '',
+        help: old?.help ?? new Map(),
+      });
+      this.lastModuleLine = name;
+      const p = this.pending;
+      if (p && 'module' in p && p.module === name) {
+        this.pending = null;
+        const label = moduleLabel(name);
+        if (p.kind === 'module-defaults') this.toast('success', t.toasts.moduleDefaults(label));
+        else this.toast('success', t.toasts.moduleActive(label, p.kind === 'on'));
+      }
+      // A module line after a change means the live settings differ from flash until `save`.
+      if (this.settingsSaved !== null && this.lastCommandChangedSettings()) this.settingsSaved = false;
+      this.cacheModules();
+      return '';
+    } else if ((m = line.match(/^error: (.*)$/))) {
+      this.pending = null;
+      this.toast('error', t.toasts.boardSays(m[1]));
+      return 'bad';
+    } else if (line === 'commands:') {
+      this.helpSection = 'commands';
+      return '';
+    } else if (line === 'modules:') {
+      this.helpSection = 'modules';
+      return '';
     } else if ((m = line.match(/^sleep: (.*)/))) {
       this.asleep = m[1];
     } else if ((m = line.match(/^! dropped (\d+)/))) {
       this.dropped += Number(m[1]);
-      kind = 'warn';
+      return 'warn';
     } else {
-      kind = '';
+      return '';
     }
-    this.addLog(line, kind, routine);
-    this.changed();
+    return 'event';
+  }
+
+  private lastCommandChangedSettings() {
+    for (let i = this.log.length - 1; i >= 0 && i > this.log.length - 50; i--) {
+      const e = this.log[i];
+      if (e.kind !== 'tx') continue;
+      const words = e.text.slice(2).trim().split(/\s+/);
+      return this.modules.has(words[0]) && words.length >= 2;
+    }
+    return false;
+  }
+
+  /** Help text: the `help` command's module list, and a module's `<module>` settings help. */
+  private onIndented(line: string) {
+    let m: RegExpMatchArray | null;
+    if (this.helpSection === 'commands') return;
+    this.cacheModules();
+    if (this.helpSection === 'modules') {
+      if ((m = line.match(/^ {2}(\S+)\s+(.+)$/)) && this.modules.has(m[1])) this.modules.get(m[1])!.summary = m[2];
+      return;
+    }
+    if (
+      (m = line.match(/^ {2}(\S+) (\S+) (\S+)(?:\s{2,}(.+))?\s*$/)) &&
+      this.modules.has(m[1]) &&
+      // the description is optional, but then the key must be one of the module's settings
+      (m[4] || this.modules.get(m[1])!.settings.some(([k]) => k === m![2]))
+    ) {
+      this.modules.get(m[1])!.help.set(m[2], { spec: m[3], desc: m[4] ?? '' });
+      this.lastHelpKey = { module: m[1], key: m[2] };
+    } else if ((m = line.match(/^ {2}(\S+) {3,}(\S.*)$/)) && this.modules.has(m[1]) && this.lastHelpKey?.module === m[1]) {
+      const h = this.modules.get(m[1])!.help.get(this.lastHelpKey.key);
+      if (h) h.desc += ' ' + m[2];
+    } else if (this.lastModuleLine && this.modules.has(this.lastModuleLine)) {
+      const mod = this.modules.get(this.lastModuleLine)!;
+      if (!mod.summary) mod.summary = line.trim();
+    }
   }
 
   private keyPress(name: string, at: number) {
@@ -334,13 +533,16 @@ class ConsoleStore {
     const wallNow = Date.now();
     if (f.id === 0x0d && d.length >= 4) {
       const wheel = f.wheel && f.wheel.length >= 4 ? f.wheel : d; // without a rewrite the wheel gets the frame as it is
-      if (this.light.car !== d[0]) {
+      // In carsim the board itself is the car: what it simulates comes from "backlight: car brightness".
+      const sim = this.mode === 'carsim' && this.carBrightness != null;
+      const car = sim ? this.carBrightness! : d[0];
+      if (this.light.car !== car || this.light.wheel !== wheel[0]) {
         routine = false;
         kind ||= 'light';
       }
       this.light = {
-        car: d[0],
-        carFormat: lightFormat(d),
+        car,
+        carFormat: sim ? t.backlight.simulated : lightFormat(d),
         wheel: wheel[0],
         wheelFormat: lightFormat(wheel),
         rewritten: !!f.wheel,
@@ -349,7 +551,7 @@ class ConsoleStore {
     if (f.id === 0x0e && d.length >= 4) {
       const code = d[1];
       if (code !== this.held0E) {
-        if (code) this.keyPress(KEYS_0E[code] ?? `0x0E key ${hex(code)}`, wallNow);
+        if (code) this.keyPress(KEYS_0E[code] ?? t.buttons.unknownKey('0x0E', hex(code)), wallNow);
         this.held0E = code;
         routine = false;
       }
@@ -359,15 +561,19 @@ class ConsoleStore {
       const code = d[2];
       const ta = (d[3] & 0x40) !== 0;
       if (code !== this.held0F) {
-        if (code !== KEY_0F_IDLE) this.keyPress(KEYS_0F[code] ?? `0x0F key ${hex(code)}`, wallNow);
+        if (code !== KEY_0F_IDLE) this.keyPress(KEYS_0F[code] ?? t.buttons.unknownKey('0x0F', hex(code)), wallNow);
         this.held0F = code;
         routine = false;
       }
-      if (this.taBit !== null && this.taBit !== ta) routine = false;
-      this.taBit = ta;
+      if (ta !== this.heldTA) {
+        if (ta) this.keyPress(t.buttons.travelAssist, wallNow);
+        this.heldTA = ta;
+        routine = false;
+      }
+      if (ta) kind ||= 'key';
       if (code !== KEY_0F_IDLE) kind ||= 'key';
     }
-    this.keyHeld = this.held0E !== 0 || this.held0F !== KEY_0F_IDLE;
+    this.keyHeld = this.held0E !== 0 || this.held0F !== KEY_0F_IDLE || this.heldTA;
     return { kind, routine };
   }
 }

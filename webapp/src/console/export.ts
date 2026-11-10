@@ -1,5 +1,5 @@
-import { hexs, parseFrameLine } from './lin';
 import { store } from './store';
+import { t } from '../i18n';
 
 const pad = (n: number, w = 2) => String(n).padStart(w, '0');
 
@@ -28,10 +28,10 @@ function download(name: string, parts: BlobPart[], type: string) {
 
 function header() {
   const lines = [
-    `# LIN Light Console log, exported ${isoLocal(Date.now())}`,
-    `# board mode: ${store.mode ?? 'unknown'}, ${store.log.length} lines`,
+    t.export.header(isoLocal(Date.now())),
+    t.export.boardMode(store.mode ?? t.export.unknownMode, store.log.length),
   ];
-  if (store.logTrimmed) lines.push(`# the ${store.logTrimmed} oldest lines were dropped to save memory`);
+  if (store.logTrimmed) lines.push(t.export.trimmed(store.logTrimmed));
   return lines;
 }
 
@@ -39,29 +39,7 @@ function header() {
 export function exportText() {
   const lines = header();
   for (const e of store.log) lines.push(`${isoLocal(e.t)}  ${e.text}`);
-  download(`lin-log-${stampForFile()}.txt`, [lines.join('\n') + '\n'], 'text/plain');
-}
-
-/** One row per LIN frame, for a spreadsheet. */
-export function exportCsv() {
-  const rows = ['time,elapsed_s,id,pid,data,checksum,check,sent_to_wheel'];
-  let t0: number | null = null;
-  for (const e of store.log) {
-    const f = parseFrameLine(e.text);
-    if (!f) continue;
-    t0 ??= e.t;
-    rows.push(
-      [
-        isoLocal(e.t),
-        ((e.t - t0) / 1000).toFixed(3),
-        '0x' + f.id.toString(16).toUpperCase().padStart(2, '0'),
-        '0x' + f.pid.toString(16).toUpperCase().padStart(2, '0'),
-        hexs(f.data),
-        f.checksum == null ? '' : f.checksum.toString(16).toUpperCase().padStart(2, '0'),
-        f.check,
-        f.wheel ? hexs(f.wheel) : '',
-      ].join(','),
-    );
-  }
-  download(`lin-frames-${stampForFile()}.csv`, [rows.join('\n') + '\n'], 'text/csv');
+  const name = `lin-log-${stampForFile()}.txt`;
+  download(name, [lines.join('\n') + '\n'], 'text/plain');
+  store.toast('success', t.toasts.exported(name));
 }

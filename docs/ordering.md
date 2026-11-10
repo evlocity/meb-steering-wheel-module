@@ -11,7 +11,7 @@ for delivery to the Netherlands; check them again before ordering. Design decisi
 |---|---|
 | PCBs + assembly (JLCPCB) | New **blue** quote with the net labels, 5 assembled, $68.15, ready at Save to Cart (see §1). The black lines in the cart (also 5 assembled, $68.15) must be removed |
 | Waveshare RP2040-Zero | Have |
-| 9-pin female sockets | Have |
+| 9-pin female sockets | Have, not used: the module is soldered straight onto the board on its male headers |
 | JST GH plug kit | Have |
 | USB isolator | Have |
 | Spare harness `14A 971 584` | **Still needed** |
@@ -63,8 +63,9 @@ older green lines (Y2-14025446A, no net labels) are already gone. JLCPCB doesn't
 changing the colour of a cart item ("Edit Order" greys out every other colour), so blue is a
 fresh quote: save it to the cart and remove the black lines.
 - Shipping: DHL Express (DDP) about $23.5, 2–4 business days. Cheaper: EuroPacket ($11.99,
-  4–8 days) or Global Standard Direct Line ($6.64, 10–12 days). With DHL and 21 % VAT that
-  comes to roughly $87; the cart shows the exact figure.
+  4–8 days) or Global Standard Direct Line ($6.64, 10–12 days). With DHL and 21 % VAT the
+  blue order comes to roughly $111; the cart shows the exact figure. See "Cheaper for 1–2
+  boards" below for the cheaper combinations.
 - Minimum quantities mean a few spare parts arrive: J2 and TVS1 in 5s, the 0603 100 nF caps
   in 4s, the rest in 2s.
 - The cart's merchandise total shows $0.00 until the lines are ticked.
@@ -135,6 +136,33 @@ page on 8 Nov for this board (2 layers, 53.3 × 26.4 mm, 5 pcs, LeadFree HASL):
 - On black, the copper traces are hard to see, which makes probing and checking for faults
   harder. The net labels on the silkscreen help with that.
 
+### Cheaper for 1–2 boards (checked 8 Nov 2026)
+
+JLCPCB Economic assembly needs at least 2 boards, and 2 cost barely more than 1 would: the
+fixed fees (setup $8.24, stencil $1.55, extended parts 6 × $3.09) are about $28 of the
+total. Delivered to NL incl. 21 % VAT (VAT on goods plus shipping):
+
+| JLCPCB option | Before shipping | Shipping | Delivered, about |
+|---|---|---|---|
+| Blue, 5 assembled, DHL Express (DDP) | $68.15 | $23.50 | $111 |
+| Green or black, 2 assembled, DHL Express (DDP) | $49.13 | $23.50 | $88 |
+| Green or black, 2 assembled, EuroPacket | $49.13 | $11.99 | $74 |
+| Green or black, 2 assembled, Global Standard Direct Line | $49.13 | $6.64 | $67 |
+
+The cheap fix is staying at JLCPCB in green or black with 2 assembled and slower shipping;
+blue is what forces 5 boards. Leaving J1, J2 and TVS1 off the assembly (easy to hand-solder)
+would save another 3 × $3.09 in extended-part fees plus their parts, but those three then
+have to come from somewhere else.
+
+Other services looked at:
+
+| Service | Pricing found | Verdict |
+|---|---|---|
+| Aisler (NL, made in DE, free shipping, no customs) | €7.50 "part variance fee" per unique part (2022 announcement, no job fee), so €120 for these 16 BOM lines before boards (min 3), stencil, parts, placement and VAT | Far dearer, about €200 incl. VAT |
+| PCBWay | Advertises "$29 for 20pcs PCBA"; parts, board and shipping extra; the real price comes after an engineer reviews the BOM (account needed) | Unlikely to beat JLCPCB once parts and DHL are added; not quoted |
+| NextPCB | No minimum; "Free for 10pcs" turnkey assembly promo; free stencil; parts from their HQ Online store; online quote from Gerber + CPL + BOM upload | The only one that might come close; not quoted (needs the files uploaded) |
+| Seeed Fusion | Assembly from 1 piece; the calculator shows no prices without login | Not quoted |
+
 ### Assembled parts (LCSC)
 
 | Ref | Part | LCSC | JLCPCB class |
@@ -156,7 +184,7 @@ page on 8 Nov for this board (2 layers, 53.3 × 26.4 mm, 5 pcs, LeadFree HASL):
 | J1 | JST SM04B-GHS-TB(LF)(SN) | C189895 | Extended |
 | J2 | JST SM05B-GHS-TB(LF)(SN) | C189896 | Extended |
 
-Not assembled: U1 (the module and its two sockets are hand-soldered). These numbers live in
+Not assembled: U1 (the module is hand-soldered on its male headers). These numbers live in
 [`hardware/tools/jlc_export.py`](../hardware/tools/jlc_export.py), which also applies the
 placement rotation offsets (+270° for SOIC-8 and SOP-4).
 
@@ -185,9 +213,9 @@ The board needs the **Waveshare RP2040-Zero**, not a Raspberry Pi Zero (a Pi Zer
 fit). Both versions are at TinyTronics in Eindhoven:
 
 - [RP2040-Zero with soldered headers](https://www.tinytronics.nl/en/development-boards/microcontroller-boards/others/waveshare-rp2040-zero-with-soldered-headers)
-  (WS-20335), €5.50. No soldering on the module. Waveshare may also fit a 5-pin header on
-  the short end; the board doesn't use those pins, and with standard sockets they hang about
-  2.5 mm above an empty area of the board.
+  (WS-20335), €5.50. No soldering on the module itself. Waveshare may also fit a 5-pin
+  header on the short end; the board has no holes for those pins, so cut them flush with
+  their plastic spacer before soldering the module on.
 - [RP2040-Zero](https://www.tinytronics.nl/en/development-boards/microcontroller-boards/others/waveshare-rp2040-zero)
   (WS-20187), €5.00, bare: needs two 1×9 male headers (2.54 mm) soldered to its side rows,
   pins pointing down.
@@ -197,12 +225,12 @@ fit). Both versions are at TinyTronics in Eindhoven:
 - A third module (about €5) is only needed for the two-board bench test (one board in
   `mode bench2` plays the car).
 
-### Module sockets
+### Module mounting
 
-- [9-pin female header, 2.54 mm, 8.5 mm tall](https://www.tinytronics.nl/en/cables-and-connectors/connectors/pin-headers/female/9-pins-header-female)
-  at TinyTronics, €0.24 each. Four for two boards (two per board), soldered by hand.
-  Standard sockets put the module about 11 mm above the board; low-profile sockets save a
-  few mm if the wheel cavity is tight.
+The module is soldered straight onto the board on its two 1×9 male headers (standard
+2.54 mm headers with a 2.5 mm plastic spacer), so it sits 2.5 mm above the board and
+can't be unplugged. Trim the pins under the board to about 2 mm, which is what the case
+allows for. No sockets needed; the female sockets on hand stay unused.
 
 ### Plugs for J1 (4-pin) and J2 (5-pin): JST GH
 
@@ -288,6 +316,8 @@ isolator's actual plugs.
 - Conformal coating (spray or pen).
 - Cloth harness tape (Tesa type) to fix the board to the harness, away from the airbag
   deployment path and the clock spring.
+- Optional: the 3D-printed case from `hardware/case/` (10.1 cm³, at most about 13 g of black PETG or
+  ASA; PLA softens in a hot car).
 
 ---
 

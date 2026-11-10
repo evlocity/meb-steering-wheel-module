@@ -1,39 +1,57 @@
-import { Badge, Flex, Heading, Text, Wrap } from '@chakra-ui/react';
-import { ago, useConsole } from '../useConsole';
+import type { ReactNode } from 'react';
+import { Badge, Flex, Heading, Portal, Text, Tooltip, Wrap } from '@chakra-ui/react';
+import { clock } from '../console/export';
+import { useConsole } from '../useConsole';
 import { Panel } from './Panel';
+import { t } from '../i18n';
+
+function At({ at, children }: { at: number; children: ReactNode }) {
+  return (
+    <Tooltip.Root openDelay={200} closeDelay={0} positioning={{ placement: 'top' }}>
+      <Tooltip.Trigger asChild>{children}</Tooltip.Trigger>
+      <Portal>
+        <Tooltip.Positioner>
+          <Tooltip.Content>
+            <Tooltip.Arrow>
+              <Tooltip.ArrowTip />
+            </Tooltip.Arrow>
+            {clock(at)}
+          </Tooltip.Content>
+        </Tooltip.Positioner>
+      </Portal>
+    </Tooltip.Root>
+  );
+}
 
 export function ButtonsCard() {
   const s = useConsole();
-  const now = Date.now();
   const k = s.lastKey;
   return (
-    <Panel
-      title="Buttons"
-      right={
-        s.taBit == null ? null : (
-          <Text textStyle="xs" color="fg.muted">
-            TA bit (0x0F byte 3): {s.taBit ? 'on' : 'off'}
-          </Text>
-        )
-      }
-    >
+    <Panel title={t.buttons.title}>
       <Flex align="baseline" gap="3" wrap="wrap">
-        <Heading size="2xl" color={s.keyHeld ? 'purple.600' : undefined}>
-          {k?.name ?? '–'}
-        </Heading>
-        <Text textStyle="sm" color="fg.muted">
-          {k ? (s.keyHeld ? 'pressed' : `released · ${ago(now - k.at)}`) : 'Press a button on the wheel.'}
-        </Text>
+        {k ? (
+          <At at={k.at}>
+            <Heading size="2xl" color={s.keyHeld ? 'purple.600' : undefined} cursor="default">
+              {k.name}
+            </Heading>
+          </At>
+        ) : (
+          <Heading size="2xl">–</Heading>
+        )}
+        {!k && (
+          <Text textStyle="sm" color="fg.muted">
+            {t.buttons.pressOne}
+          </Text>
+        )}
       </Flex>
       {s.recentKeys.length > 0 && (
         <Wrap mt="3" gap="2">
           {s.recentKeys.map((r, i) => (
-            <Badge key={r.at + ':' + i} variant="surface" colorPalette="gray" size="md">
-              {r.name}
-              <Text as="span" color="fg.muted" fontWeight="normal">
-                {ago(now - r.at)}
-              </Text>
-            </Badge>
+            <At key={r.at + ':' + i} at={r.at}>
+              <Badge variant="surface" colorPalette="gray" size="md" cursor="default">
+                {r.name}
+              </Badge>
+            </At>
           ))}
         </Wrap>
       )}

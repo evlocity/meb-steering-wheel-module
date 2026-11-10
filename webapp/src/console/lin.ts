@@ -1,3 +1,5 @@
+import { t } from '../i18n';
+
 export const hex = (b: number) => b.toString(16).toUpperCase().padStart(2, '0');
 export const hexs = (a: readonly number[]) => a.map(hex).join(' ');
 export const parseHex = (s: string) =>
@@ -22,76 +24,25 @@ export function linChecksum(pid: number, data: readonly number[]): number {
   return ~sum & 0xff;
 }
 
-export const FRAME_NAMES: Record<number, string> = {
-  0x0d: 'Backlight / keep-alive',
-  0x0e: 'Buttons: wheel keys',
-  0x0f: 'Buttons: cruise / TA',
-  0x11: 'Unknown, 8 bytes',
-  0x13: 'Unknown, 2 bytes',
-  0x3a: 'Heated wheel',
-  0x3c: 'Diagnostic request',
-  0x3d: 'Diagnostic response',
-};
+export const FRAME_NAMES = t.frames.names;
 
-// Codes from waldo22's capture2.txt (frame 0x0E byte 1, frame 0x0F byte 2).
-export const KEYS_0E: Record<number, string> = {
-  0x02: 'Menu right',
-  0x03: 'Menu left',
-  0x04: 'Up',
-  0x05: 'Down',
-  0x07: 'OK',
-  0x10: 'Volume +',
-  0x11: 'Volume −',
-  0x15: 'Next track',
-  0x16: 'Previous track',
-  0x19: 'Voice',
-  0x23: 'View',
-  0x25: 'Wheel heating',
-  0x74: '0/1 (probably)',
-};
-export const KEYS_0F: Record<number, string> = {
-  0x84: 'Cruise −',
-  0x82: 'Cruise +',
-  0xb0: 'Distance',
-  0x88: 'RES',
-  0x81: 'SET',
-};
+export const KEYS_0E = t.buttons.keys0E;
+export const KEYS_0F = t.buttons.keys0F;
 export const KEY_0F_IDLE = 0x80;
 
-export type Mode = 'bridge' | 'sniff' | 'bench1' | 'bench2';
-export const isBench = (m: Mode | null) => m === 'bench1' || m === 'bench2';
+/** How a module is shown. Firmware before the rename (and lists cached from it) still say "light". */
+export const moduleLabel = (name: string) => (name === 'light' ? 'backlight' : name);
 
-export const MODES: { id: Mode; title: string; short: string; description: string }[] = [
-  {
-    id: 'bridge',
-    title: 'Bridge',
-    short: 'Normal: rewrites 0x0D',
-    description: "Normal operation: bypass open, the car's 0x0D is rewritten for the MQB buttons.",
-  },
-  {
-    id: 'sniff',
-    title: 'Sniff',
-    short: 'Listen only, bypass closed',
-    description: 'Passive listener: bypass closed, the board only logs.',
-  },
-  {
-    id: 'bench1',
-    title: 'Bench 1',
-    short: 'Board drives the buttons',
-    description: 'Bench master: the board polls the buttons and sends the MQB light frame on J2.',
-  },
-  {
-    id: 'bench2',
-    title: 'Bench 2',
-    short: 'Board plays the car',
-    description: "Bench master: the board plays the car (the ID's light frame) for a second board in bridge mode.",
-  },
-];
+/** Operation mode: what the board as a whole does on the bus. */
+export type Mode = 'normal' | 'passive' | 'carsim';
+export const OPERATION_MODES: readonly Mode[] = ['normal', 'passive', 'carsim'];
+
+export const MODES: { id: Mode; title: string; description: string }[] = OPERATION_MODES.map((id) => ({ id, ...t.modes[id] }));
 
 export function lightFormat(d: readonly number[]): string {
   if (d.length < 4) return '';
-  if (d[1] === 0xf9) return `MQB format (${hexs(d)})`;
-  if (d[1] === 0x7f || d[1] === 0x7e) return `ID format (${hexs(d)})`;
+  if (d[1] === 0xf9) return t.backlight.mqbFormat(hexs(d));
+  if (d[1] === 0x7f || d[1] === 0x7e) return t.backlight.idFormat(hexs(d));
   return hexs(d);
 }
 

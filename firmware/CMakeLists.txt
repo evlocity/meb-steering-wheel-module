@@ -10,7 +10,17 @@ project(lin_light_bridge C CXX ASM)
 set(CMAKE_C_STANDARD 11)
 pico_sdk_init()
 
-add_executable(lin_light_bridge src/main.c src/bridge.c)
+add_executable(lin_light_bridge
+    src/main.c
+    src/bridge.c
+    src/bus.c
+    src/carsim.c
+    src/console.c
+    src/settings.c
+    src/modules.c
+    src/modules/backlight.c
+)
+target_include_directories(lin_light_bridge PRIVATE src)
 target_link_libraries(lin_light_bridge
     pico_stdlib
     pico_multicore

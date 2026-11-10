@@ -3,17 +3,18 @@ import { hex, hexs } from '../console/lin';
 import type { FrameStat } from '../console/store';
 import { useConsole } from '../useConsole';
 import { Panel } from './Panel';
+import { t } from '../i18n';
 
 function Check({ f }: { f: FrameStat }) {
   const palette = f.check === 'ok' ? 'green' : f.check === 'no response' ? 'orange' : 'red';
   return (
     <>
       <Badge colorPalette={palette} variant="subtle">
-        {f.check}
+        {t.frames.checks[f.check]}
       </Badge>
       {f.bad > 0 && (
         <Text as="span" textStyle="xs" color="fg.muted" ms="2">
-          {f.bad} bad
+          {t.frames.bad(f.bad)}
         </Text>
       )}
     </>
@@ -25,22 +26,22 @@ export function FramesCard() {
   const now = performance.now();
   const rows = [...s.frames.values()].sort((a, b) => a.id - b.id);
   return (
-    <Panel title="Frames">
+    <Panel title={t.frames.title}>
       {rows.length === 0 ? (
         <Text color="fg.muted" textStyle="sm">
-          No frames yet.
+          {t.frames.none}
         </Text>
       ) : (
         <Table.ScrollArea>
           <Table.Root size="sm">
             <Table.Header>
               <Table.Row>
-                <Table.ColumnHeader>ID</Table.ColumnHeader>
-                <Table.ColumnHeader>What</Table.ColumnHeader>
-                <Table.ColumnHeader textAlign="end">Count</Table.ColumnHeader>
-                <Table.ColumnHeader textAlign="end">Every</Table.ColumnHeader>
-                <Table.ColumnHeader>Last data</Table.ColumnHeader>
-                <Table.ColumnHeader>Check</Table.ColumnHeader>
+                <Table.ColumnHeader>{t.frames.id}</Table.ColumnHeader>
+                <Table.ColumnHeader>{t.frames.what}</Table.ColumnHeader>
+                <Table.ColumnHeader textAlign="end">{t.frames.count}</Table.ColumnHeader>
+                <Table.ColumnHeader textAlign="end">{t.frames.every}</Table.ColumnHeader>
+                <Table.ColumnHeader>{t.frames.lastData}</Table.ColumnHeader>
+                <Table.ColumnHeader>{t.frames.check}</Table.ColumnHeader>
               </Table.Row>
             </Table.Header>
             <Table.Body>
@@ -57,10 +58,10 @@ export function FramesCard() {
                     {f.count}
                   </Table.Cell>
                   <Table.Cell textAlign="end" fontFamily="mono" whiteSpace="nowrap">
-                    {f.period ? `${Math.round(f.period)} ms` : '–'}
+                    {f.period ? t.frames.ms(Math.round(f.period)) : '–'}
                   </Table.Cell>
                   <Table.Cell fontFamily="mono" minW="190px">
-                    {f.check === 'no response' ? <Text color="fg.muted">header only</Text> : hexs(f.data)}
+                    {f.check === 'no response' ? <Text color="fg.muted">{t.frames.headerOnly}</Text> : hexs(f.data)}
                     {f.wheel && <Text color="fg.muted">→ W {hexs(f.wheel)}</Text>}
                   </Table.Cell>
                   <Table.Cell whiteSpace="nowrap">

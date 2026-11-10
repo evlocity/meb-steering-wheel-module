@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Box, Button, Checkbox, Flex, Input, Menu, Portal, Text } from '@chakra-ui/react';
+import { Box, Button, Checkbox, Flex, Input } from '@chakra-ui/react';
 import { Download, Eraser, Pause, Play, Send } from 'lucide-react';
-import { clock, exportCsv, exportText } from '../console/export';
+import { clock, exportText } from '../console/export';
 import type { LogEntry } from '../console/store';
 import { useConsole } from '../useConsole';
 import { Panel } from './Panel';
+import { t } from '../i18n';
 
 const VIEW_MAX = 1500;
 
@@ -56,8 +57,8 @@ function CommandLine() {
       <Input
         size="sm"
         fontFamily="mono"
-        placeholder="Command, e.g. status · mode sniff · light 50"
-        aria-label="Command"
+        placeholder={t.log.commandPlaceholder}
+        aria-label={t.log.command}
         value={value}
         disabled={!s.link}
         onChange={(e) => setValue(e.target.value)}
@@ -70,7 +71,7 @@ function CommandLine() {
         }}
       />
       <Button size="sm" type="submit" disabled={!s.link}>
-        <Send /> Send
+        <Send /> {t.log.send}
       </Button>
     </Flex>
   );
@@ -119,37 +120,29 @@ export function LogCard() {
   const empty = s.log.length === 0;
 
   return (
-    <Panel
-      title="Log"
-      right={
-        <Text textStyle="xs" color="fg.muted">
-          {s.log.length.toLocaleString()} lines{opts.paused ? ' · paused' : ''}
-          {s.logTrimmed ? ` · ${s.logTrimmed.toLocaleString()} oldest dropped` : ''}
-        </Text>
-      }
-    >
+    <Panel title={t.log.title}>
       <Flex gap="3" align="center" wrap="wrap" mb="2">
         <Checkbox.Root size="sm" checked={opts.eventsOnly} onCheckedChange={(e) => set({ eventsOnly: !!e.checked })}>
           <Checkbox.HiddenInput />
           <Checkbox.Control />
-          <Checkbox.Label>Events only</Checkbox.Label>
+          <Checkbox.Label>{t.log.eventsOnly}</Checkbox.Label>
         </Checkbox.Root>
         <Checkbox.Root size="sm" checked={opts.follow} onCheckedChange={(e) => set({ follow: !!e.checked })}>
           <Checkbox.HiddenInput />
           <Checkbox.Control />
-          <Checkbox.Label>Follow</Checkbox.Label>
+          <Checkbox.Label>{t.log.follow}</Checkbox.Label>
         </Checkbox.Root>
         <Input
           size="sm"
           flex="1"
           minW="160px"
-          placeholder="Filter, e.g. 0D or bench"
-          aria-label="Filter log lines"
+          placeholder={t.log.filter}
+          aria-label={t.log.filterLabel}
           value={opts.filter}
           onChange={(e) => set({ filter: e.target.value })}
         />
         <Button size="sm" variant="outline" onClick={() => set({ paused: !opts.paused })}>
-          {opts.paused ? <Play /> : <Pause />} {opts.paused ? 'Resume' : 'Pause'}
+          {opts.paused ? <Play /> : <Pause />} {opts.paused ? t.log.resume : t.log.pause}
         </Button>
         <Button
           size="sm"
@@ -159,46 +152,17 @@ export function LogCard() {
             box.current?.replaceChildren();
           }}
         >
-          <Eraser /> Clear
+          <Eraser /> {t.log.clear}
         </Button>
-        <Menu.Root
-          positioning={{ placement: 'bottom-end' }}
-          onSelect={(d) => (d.value === 'csv' ? exportCsv() : exportText())}
-        >
-          <Menu.Trigger asChild>
-            <Button size="sm" colorPalette="blue" disabled={empty}>
-              <Download /> Export log
-            </Button>
-          </Menu.Trigger>
-          <Portal>
-            <Menu.Positioner>
-              <Menu.Content minW="260px">
-                <Menu.Item value="txt" py="2">
-                  <Box>
-                    <Text>Log as text (.txt)</Text>
-                    <Text textStyle="xs" color="fg.muted">
-                      Every line with date and time
-                    </Text>
-                  </Box>
-                </Menu.Item>
-                <Menu.Item value="csv" py="2">
-                  <Box>
-                    <Text>Frames as CSV (.csv)</Text>
-                    <Text textStyle="xs" color="fg.muted">
-                      One row per LIN frame, for a spreadsheet
-                    </Text>
-                  </Box>
-                </Menu.Item>
-              </Menu.Content>
-            </Menu.Positioner>
-          </Portal>
-        </Menu.Root>
+        <Button size="sm" colorPalette="blue" disabled={empty} onClick={exportText} title={t.log.exportHint}>
+          <Download /> {t.log.export}
+        </Button>
       </Flex>
       <Box
         ref={box}
         h="360px"
         overflowY="auto"
-        bg="gray.50"
+        bg="gray.100"
         borderWidth="1px"
         borderRadius="md"
         px="3"
@@ -210,7 +174,7 @@ export function LogCard() {
         wordBreak="break-all"
         aria-live="off"
         css={{
-          '& .t': { color: 'gray.500', userSelect: 'none' },
+          '& .t': { color: 'gray.600', userSelect: 'none' },
           '& .tx': { color: 'blue.600' },
           '& .event': { color: 'blue.700', fontWeight: 'semibold' },
           '& .key': { color: 'purple.600', fontWeight: 'semibold' },

@@ -1,6 +1,8 @@
 // UF2 checks before a file is copied to the RP2040's bootloader drive.
 // Format: https://github.com/microsoft/uf2 (512-byte blocks, 476 bytes of payload each).
 
+import { t } from '../i18n';
+
 const MAGIC_START0 = 0x0a324655;
 const MAGIC_START1 = 0x9e5d5157;
 const MAGIC_END = 0x0ab16f30;
@@ -8,7 +10,7 @@ const FLAG_FAMILY_ID = 0x2000;
 const FAMILY_RP2040 = 0xe48bff56;
 const FLASH_START = 0x10000000;
 const FLASH_SIZE = 2 * 1024 * 1024; // RP2040-Zero
-const MODE_SECTOR = FLASH_START + FLASH_SIZE - 4096; // where the firmware keeps its mode
+const MODE_SECTOR = FLASH_START + FLASH_SIZE - 4096; // where the firmware keeps its settings
 const PROGRAM_NAME = 'lin_light_bridge';
 
 export interface Uf2Info {
@@ -48,7 +50,7 @@ export function parseUf2(fileName: string, buffer: ArrayBuffer): Uf2Info {
     errors,
   };
   if (bytes.length === 0 || bytes.length % 512 !== 0) {
-    errors.push('Not a UF2 file: the size is not a multiple of 512 bytes.');
+    errors.push(t.uf2.badSize);
     return info;
   }
   const count = bytes.length / 512;
@@ -61,16 +63,16 @@ export function parseUf2(fileName: string, buffer: ArrayBuffer): Uf2Info {
     const o = b * 512;
     const u32 = (off: number) => view.getUint32(o + off, true);
     if (u32(0) !== MAGIC_START0 || u32(4) !== MAGIC_START1 || u32(508) !== MAGIC_END) {
-      errors.push(`Not a UF2 file: block ${b} has no UF2 markers.`);
+      errors.push(t.uf2.noMarkers(b));
       return info;
     }
     const flags = u32(8);
     const addr = u32(12);
     const size = u32(16);
     if (!(flags & FLAG_FAMILY_ID) || u32(28) !== FAMILY_RP2040) family = false;
-    if (u32(24) !== count) errors.push(`Block ${b} says the file has ${u32(24)} blocks, but it has ${count}.`);
+    if (u32(24) !== count) errors.push(t.uf2.blockCount(b, u32(24), count));
     if (size > 476) {
-      errors.push(`Block ${b} has an invalid payload size.`);
+      errors.push(t.uf2.badPayload(b));
       return info;
     }
     start = Math.min(start, addr);
@@ -84,9 +86,9 @@ export function parseUf2(fileName: string, buffer: ArrayBuffer): Uf2Info {
   info.familyOk = family;
   info.isThisProject = containsAscii(payload.subarray(0, payloadLen), PROGRAM_NAME);
   info.touchesModeSector = end > MODE_SECTOR;
-  if (!family) errors.push('This UF2 is not built for the RP2040.');
+  if (!family) errors.push(t.uf2.notRp2040);
   if (start < FLASH_START || end > FLASH_START + FLASH_SIZE) {
-    errors.push('The image does not fit in the RP2040-Zero\'s 2 MB flash.');
+    errors.push(t.uf2.tooBig);
   }
   return info;
 }

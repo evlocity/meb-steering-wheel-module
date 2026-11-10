@@ -4,7 +4,9 @@ import { ChakraProvider } from '@chakra-ui/react';
 import { App } from './App';
 import { system } from './theme';
 import { initSerial } from './console/serial';
+import { t } from './i18n';
 
+document.title = t.app.title;
 initSerial();
 
 createRoot(document.getElementById('root')!).render(

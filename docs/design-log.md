@@ -365,6 +365,57 @@ terminal (README §4 "Console app"):
 No hardware or parts change: a laptop with Chrome or Edge and the USB isolator are enough
 (Node.js only to build the page).
 
+## 13. 3D-printed case (8 Nov)
+
+Request: a two-piece plastic case for the board with the RP2040-Zero installed, clipped
+together and openable, for a 3D printer. Files in [`hardware/case/`](../hardware/case/),
+details in README §3 "Case".
+
+- **Sizes from the real parts:** every part's height comes from KiCad's STEP models
+  (tallest on the board: the JST GH headers, 4.25 mm; their mouths sit 0.73 mm inside the
+  board's right edge). The module stack is 8.5 mm sockets + 2.5 mm header spacer + 1.0 mm
+  module PCB + 3.2 mm USB-C, so the USB-C top is 15.2 mm above the board. The board has no
+  mounting holes, so it sits on a ledge and the lid presses its edge down.
+- **Joint:** a lid lip inside the base walls with a snap ridge (0.2 mm interference after
+  the 0.15 mm lip gap) in a groove, rather than a lid skirt over the outside of the base,
+  which would have added about 3.6 mm to the length and width. The lip is cut away next to
+  the module sockets and the connectors, where it would touch them.
+- **Split height:** 1 mm above the tallest board part, so J1/J2's notches can be open at
+  the top and the plugs fit with the lid off. A stepped lid (low over the connector half)
+  was dropped: it would need supports, and the bounding box would stay the same.
+- **USB-C window** sized for a plug's moulding (12.5 × 6.5 mm), not just the plug: the
+  receptacle face sits about 6 mm inside the lid's outer wall.
+- **Checks:** `check_base` and `check_lid` intersect each half with boxes for the board,
+  every part, the sockets and their solder tails, the module, the USB-C and the plugs; both
+  are empty. Each STL is one solid.
+- Result: 57.5 × 30.6 × 25.05 mm. PETG or ASA recommended, because of car interior heat.
+  Not printed or test-fitted yet.
+
+---
+
+## 14. Module soldered on, black case (9 Nov)
+
+Request: the RP2040-Zero is soldered onto the board on its headers, not plugged into
+sockets, so it sits only a few mm up; the case is all black, not transparent.
+
+- **Module height:** the female sockets are dropped. The module's male headers go straight
+  through the board's 1.0 mm holes (no PCB change), and their 2.5 mm plastic spacer sets the
+  standoff (`header_spacer`). The USB-C top is now 6.7 mm above the board instead of 15.2.
+  The header pins stick out about 4.4 mm under the board; trimmed to 2 mm they fit the
+  3 mm space under it. A 5-pin header on the module's short end (some pre-soldered modules)
+  has no holes, so its pins are cut flush with their spacer.
+- **USB-C window across the seam:** the receptacle now sits at the split height, so the
+  12.5 × 6.5 mm window is a notch in the base wall (open at the top) plus a notch in the
+  lid wall. The lid's lip is cut at the window.
+- **Lip and tabs moved:** the module's edge is now level with the lip on the bottom wall,
+  so the lip there only runs past the module (from x = 19.8 mm). The two tabs that sat
+  under the old raised module (bottom and top wall, x 6–14) moved to x 25.2–29.6 on the
+  bottom wall and x 0.6–3.2 on the top wall (beside the USB-C window). Still six tabs.
+- **Colour:** both halves are black and opaque, in the renders too (`case_color`). Print in
+  black PETG or ASA.
+- Result: 57.5 × 30.6 × 16.55 mm (base 11.45 mm, lid 5.1 mm), 10.1 cm³ (5.8 + 4.3). Both
+  fit checks still empty, each STL one solid. Not printed or test-fitted yet.
+
 ---
 
 ## Tooling notes

@@ -1,4 +1,5 @@
 import { store, type Link } from './store';
+import { t } from '../i18n';
 
 export const serialSupported = typeof navigator !== 'undefined' && 'serial' in navigator;
 
@@ -75,7 +76,7 @@ export async function openSerial(port: SerialPort) {
     // Some browsers drop the permission when the device re-enumerates; then it has to be picked again.
     setTimeout(() => {
       if (store.want && !store.link && !store.updating) {
-        store.setNotice({ status: 'warning', text: 'The board has not come back by itself. Click Reconnect and pick it again.' });
+        store.setNotice({ status: 'warning', text: t.notices.notBack });
       }
     }, 8000);
   })();
@@ -99,7 +100,7 @@ export async function connectBoard() {
   } catch (e) {
     store.setNotice({
       status: 'error',
-      text: `Could not open the board: ${(e as Error).message}. Is another program (a serial terminal) still connected to it?`,
+      text: t.notices.couldNotOpen((e as Error).message),
     });
   }
 }
@@ -126,8 +127,8 @@ export async function restartIntoBootloader(): Promise<boolean> {
   } catch {
     // gone already
   }
-  store.addLog('board restarting into update mode (drive RPI-RP2)', 'event');
-  store.setNotice({ status: 'info', text: 'The board is in update mode. Finish the firmware update to bring it back.' });
+  store.addLog(t.log.restartingIntoUpdateDrive, 'event');
+  store.setNotice({ status: 'info', text: t.notices.inUpdateMode });
   return true;
 }
 
@@ -140,7 +141,7 @@ export function initSerial() {
     setTimeout(() => {
       if (store.want && !store.link) {
         openSerial(port).catch((err: Error) =>
-          store.setNotice({ status: 'error', text: `Could not reopen the board: ${err.message}` }),
+          store.setNotice({ status: 'error', text: t.notices.couldNotReopen(err.message) }),
         );
       }
     }, 300);

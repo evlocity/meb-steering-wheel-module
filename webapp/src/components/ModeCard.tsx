@@ -1,64 +1,165 @@
 import { useState } from 'react';
-import { Badge, Button, CloseButton, Dialog, Heading, Portal, SimpleGrid, Text } from '@chakra-ui/react';
-import { MODES, isBench, type Mode } from '../console/lin';
-import { useConsole } from '../useConsole';
+import {
+  Alert,
+  Badge,
+  Box,
+  Button,
+  Checkbox,
+  CloseButton,
+  Dialog,
+  Flex,
+  Heading,
+  List,
+  Portal,
+  SimpleGrid,
+  Text,
+} from '@chakra-ui/react';
+import { OctagonAlert } from 'lucide-react';
+import { MODES, type Mode } from '../console/lin';
+import { ago, useConsole } from '../useConsole';
 import { Panel } from './Panel';
+import { t } from '../i18n';
+import { Rich } from '../i18n/Rich';
+
+/** Shown whenever the user picks car sim: the board must not be in the car. */
+function CarsimDangerDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const s = useConsole();
+  const [benchOnly, setBenchOnly] = useState(false);
+  const [notInCar, setNotInCar] = useState(false);
+  const now = performance.now();
+  // Outside car sim, any frame means some other LIN master (the car, a tester, a second board) is
+  // talking on this bus, and a second master would collide with it.
+  const busActive = s.mode !== 'carsim' && s.lastFrameAt > 0 && now - s.lastFrameAt < 3000;
+
+  const close = () => {
+    setBenchOnly(false);
+    setNotInCar(false);
+    onClose();
+  };
+
+  return (
+    <Dialog.Root role="alertdialog" open={open} onOpenChange={(e) => !e.open && close()} placement="center" size="md">
+      <Portal>
+        <Dialog.Backdrop bg="blackAlpha.700" />
+        <Dialog.Positioner>
+          <Dialog.Content borderTopWidth="6px" borderTopColor="red.600">
+            <Dialog.Header>
+              <Dialog.Title>
+                <Flex gap="2" align="center" color="red.700">
+                  <OctagonAlert size={22} style={{ flexShrink: 0 }} /> {t.carsimDanger.title}
+                </Flex>
+              </Dialog.Title>
+            </Dialog.Header>
+            <Dialog.Body>
+              <Text fontWeight="semibold">{t.carsimDanger.lead}</Text>
+              <List.Root ps="5" mt="3" gap="1.5" textStyle="sm">
+                {t.carsimDanger.points.map((p) => (
+                  <List.Item key={p}>
+                    <Rich text={p} />
+                  </List.Item>
+                ))}
+              </List.Root>
+              {busActive && (
+                <Alert.Root status="error" mt="4">
+                  <Alert.Indicator />
+                  <Alert.Content>
+                    <Alert.Title>{t.carsimDanger.blockedTitle}</Alert.Title>
+                    <Alert.Description>{t.carsimDanger.blockedText(ago(now - s.lastFrameAt))}</Alert.Description>
+                  </Alert.Content>
+                </Alert.Root>
+              )}
+              <Box mt="4" p="3" bg="red.50" borderRadius="md" borderWidth="1px" borderColor="red.200">
+                <Checkbox.Root
+                  colorPalette="red"
+                  checked={notInCar}
+                  onCheckedChange={(e) => setNotInCar(!!e.checked)}
+                  alignItems="flex-start"
+                >
+                  <Checkbox.HiddenInput />
+                  <Checkbox.Control mt="0.5" />
+                  <Checkbox.Label>{t.carsimDanger.notInCar}</Checkbox.Label>
+                </Checkbox.Root>
+                <Checkbox.Root
+                  colorPalette="red"
+                  checked={benchOnly}
+                  onCheckedChange={(e) => setBenchOnly(!!e.checked)}
+                  alignItems="flex-start"
+                  mt="2"
+                >
+                  <Checkbox.HiddenInput />
+                  <Checkbox.Control mt="0.5" />
+                  <Checkbox.Label>{t.carsimDanger.willSwitchBack}</Checkbox.Label>
+                </Checkbox.Root>
+              </Box>
+            </Dialog.Body>
+            <Dialog.Footer>
+              <Button variant="outline" onClick={close}>
+                {t.carsimDanger.cancel}
+              </Button>
+              <Button
+                colorPalette="red"
+                disabled={!notInCar || !benchOnly || busActive}
+                onClick={() => {
+                  void s.send('mode carsim');
+                  close();
+                }}
+              >
+                {t.carsimDanger.confirm}
+              </Button>
+            </Dialog.Footer>
+            <Dialog.CloseTrigger asChild>
+              <CloseButton size="sm" />
+            </Dialog.CloseTrigger>
+          </Dialog.Content>
+        </Dialog.Positioner>
+      </Portal>
+    </Dialog.Root>
+  );
+}
 
 export function ModeCard() {
   const s = useConsole();
   const [confirm, setConfirm] = useState<Mode | null>(null);
+  const [danger, setDanger] = useState(false);
   const current = MODES.find((m) => m.id === s.mode);
   const canSwitch = !!s.link && !!s.mode && !s.restarting;
 
   const pick = (m: Mode) => {
     if (m === s.mode) return;
-    if (isBench(m)) setConfirm(m);
-    else void s.send('mode ' + m);
+    if (m === 'carsim') setDanger(true);
+    else setConfirm(m);
   };
 
-  const stopped = s.benchState?.startsWith('stopped');
+  const stopped = s.carsimState?.startsWith('stopped');
+  const target = MODES.find((m) => m.id === confirm);
   return (
     <Panel
-      title="Mode"
+      title={t.modeCard.title}
       right={
-        isBench(s.mode) && s.benchState ? (
+        s.mode === 'carsim' && s.carsimState ? (
           <Badge colorPalette={stopped ? 'red' : 'orange'} variant="subtle">
-            bench master: {s.benchState}
+            {t.modeCard.carsimState(s.carsimState)}
           </Badge>
         ) : null
       }
     >
       <Heading size="2xl" lineHeight="short">
-        {s.restarting ? `Switching to ${s.restarting}…` : (s.mode ?? '–')}
+        {s.restarting ? t.modeCard.switching(t.modes[s.restarting].title) : (current?.title ?? '–')}
       </Heading>
-      <Text textStyle="sm" color="fg.muted" mt="1">
-        {current?.description ?? (s.link ? 'Waiting for the board to report its mode…' : 'Connect the board to see its mode.')}
-      </Text>
-      <SimpleGrid columns={{ base: 2, sm: 4 }} gap="2" mt="4">
+      <SimpleGrid columns={{ base: 1, sm: 3 }} gap="2" mt="4">
         {MODES.map((m) => {
           const active = m.id === s.mode;
           return (
             <Button
               key={m.id}
-              variant={active ? 'subtle' : 'outline'}
+              variant={active ? 'solid' : 'outline'}
               colorPalette={active ? 'blue' : 'gray'}
-              borderColor={active ? 'blue.400' : undefined}
-              h="auto"
-              py="2.5"
-              px="3"
-              flexDirection="column"
-              alignItems="flex-start"
-              textAlign="left"
-              whiteSpace="normal"
-              gap="0.5"
+              fontWeight="semibold"
               aria-pressed={active}
               disabled={!canSwitch}
               onClick={() => pick(m.id)}
             >
-              <Text fontWeight="semibold">{m.title}</Text>
-              <Text textStyle="xs" fontWeight="normal" color={active ? 'blue.700' : 'fg.muted'}>
-                {m.short}
-              </Text>
+              {m.title}
             </Button>
           );
         })}
@@ -70,29 +171,26 @@ export function ModeCard() {
           <Dialog.Positioner>
             <Dialog.Content>
               <Dialog.Header>
-                <Dialog.Title>Switch to {MODES.find((m) => m.id === confirm)?.title}?</Dialog.Title>
+                <Dialog.Title>{t.modeCard.confirmTitle(target?.title ?? '')}</Dialog.Title>
               </Dialog.Header>
               <Dialog.Body>
-                <Text>
-                  In a bench mode the board is the LIN master itself. Use it on the bench only, and switch back to{' '}
-                  <b>Bridge</b> or <b>Sniff</b> before installing the board in the car.
-                </Text>
+                <Text>{target?.description}</Text>
                 <Text mt="3" color="fg.muted" textStyle="sm">
-                  The board saves the mode and restarts. The setting survives power cycles and firmware updates.
+                  {t.modeCard.confirmNote}
                 </Text>
               </Dialog.Body>
               <Dialog.Footer>
                 <Dialog.ActionTrigger asChild>
-                  <Button variant="outline">Cancel</Button>
+                  <Button variant="outline">{t.modeCard.cancel}</Button>
                 </Dialog.ActionTrigger>
                 <Button
-                  colorPalette="orange"
+                  colorPalette="blue"
                   onClick={() => {
                     if (confirm) void s.send('mode ' + confirm);
                     setConfirm(null);
                   }}
                 >
-                  Switch to {MODES.find((m) => m.id === confirm)?.title}
+                  {t.modeCard.confirmButton(target?.title ?? '')}
                 </Button>
               </Dialog.Footer>
               <Dialog.CloseTrigger asChild>
@@ -102,6 +200,7 @@ export function ModeCard() {
           </Dialog.Positioner>
         </Portal>
       </Dialog.Root>
+      <CarsimDangerDialog open={danger} onClose={() => setDanger(false)} />
     </Panel>
   );
 }

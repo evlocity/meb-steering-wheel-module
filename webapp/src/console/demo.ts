@@ -1,21 +1,40 @@
 import { KEYS_0E, KEYS_0F, KEY_0F_IDLE, hex, hexs, linChecksum, linPid, type Mode } from './lin';
 import { store, type Link } from './store';
 
+interface LightSettings {
+  on: boolean;
+  mode: 'follow' | 'fixed';
+  min: number;
+  level: number;
+  carlevel: 'steps' | number;
+  carframe: 'id' | 'mqb';
+}
+const LIGHT_DEFAULTS: LightSettings = { on: true, mode: 'follow', min: 0, level: 100, carlevel: 'steps', carframe: 'mqb' };
+// Demo only: the simulated car always sends full brightness (in car sim with carlevel=steps too,
+// where the firmware would step through 100/50/11/0).
+const DEMO_CAR_LEVEL = 100;
+const LIGHT_HELP = [
+  'mode follow|fixed',
+  'min 0-100             follow: min brightness',
+  'level 0-100           fixed: fixed brightness',
+  'carlevel steps|0-100  carsim: steps = 100, 50, 11, 0 every 3 s',
+  'carframe id|mqb       carsim: backlight frame sent by the module',
+];
+
 // A simulated board that prints what the firmware prints, so the console can be tried without hardware.
 class DemoBoard {
-  mode: Mode = 'bench1';
-  private light = -1;
+  private mode: Mode = 'carsim';
+  private live: LightSettings = { ...LIGHT_DEFAULTS };
+  private saved: LightSettings = { ...LIGHT_DEFAULTS };
+  private unsaved = false;
+  private carsimState = 'listening';
   private timers: number[] = [];
   private link: Link | null = null;
   private cnt = 0;
   private key0E = 0;
   private key0F = KEY_0F_IDLE;
-  private level = 0;
-  private benchState = 'listening';
-
-  get active() {
-    return !!this.link && !this.link.closed;
-  }
+  private ta = false;
+  private lastCarLevel = -1;
 
   open() {
     store.want = true;
@@ -28,22 +47,6 @@ class DemoBoard {
     this.link = link;
     store.attach(link);
     this.boot();
-  }
-
-  /** Like the 1200-baud touch on the real board: drops off USB into "update mode". */
-  enterUpdateMode() {
-    const link = this.link;
-    if (!link) return;
-    store.updating = true;
-    this.stop();
-    store.lost(link);
-  }
-
-  /** Like copying a UF2: the board comes back after a moment, mode kept. */
-  finishUpdate() {
-    setTimeout(() => {
-      if (store.want && !store.link) this.open();
-    }, 1500);
   }
 
   private stop() {
@@ -70,30 +73,69 @@ class DemoBoard {
     this.out(line);
   }
 
-  private status() {
-    const bench = this.mode.startsWith('bench');
-    const light = this.light < 0 ? 'auto' : String(this.light);
-    this.out(`mode: ${this.mode}` + (bench ? ` (${this.benchState}, light ${light})` : ''));
-    this.out('commands: status, mode bridge|sniff|bench1|bench2, light 0-100|auto (bench only)');
+  // ---- what the firmware prints ----
+
+  private moduleLine() {
+    const s = this.live;
+    return `backlight: ${s.on ? 'on' : 'off'} mode=${s.mode} min=${s.min} level=${s.level} carlevel=${s.carlevel} carframe=${s.carframe}`;
   }
+  private status() {
+    this.out(`mode: ${this.mode}` + (this.mode === 'carsim' ? ` (${this.carsimState})` : ''));
+    this.out(this.moduleLine());
+    this.out(`settings: ${this.unsaved ? 'not saved' : 'saved'}`);
+  }
+  private help() {
+    this.out('commands:');
+    this.out('  status                       mode, modules, settings saved or not');
+    this.out('  mode normal|passive|carsim   operation mode; saves the settings and restarts');
+    this.out('  save                         keep the current settings in flash');
+    this.out('  revert                       undo unsaved changes (back to the settings in flash)');
+    this.out('  defaults                     every module back to its defaults');
+    this.out('  <module>                     its settings and what they do');
+    this.out('  <module> on|off              switch a module on or off');
+    this.out('  <module> defaults            its settings back to the defaults (on/off stays)');
+    this.out('  <module> <setting> <value>   change a setting (live; save keeps it)');
+    this.out('modules:');
+    this.out("  backlight MQB format");
+  }
+  private lightHelp() {
+    this.out(this.moduleLine());
+    this.out("  MQB format");
+    for (const h of LIGHT_HELP) this.out('  backlight ' + h);
+  }
+
+  private wheelLevel(car: number) {
+    const s = this.live;
+    if (s.mode === 'fixed') return s.level;
+    return Math.max(s.min, Math.min(100, car));
+  }
+
+  // ---- traffic ----
 
   private boot() {
     this.cnt = 0;
     this.key0E = 0;
     this.key0F = KEY_0F_IDLE;
-    this.benchState = 'listening';
+    this.ta = false;
+    this.carsimState = 'listening';
+    this.lastCarLevel = -1;
     this.status();
     const keys0E = Object.keys(KEYS_0E).map(Number).filter((k) => k !== 0x74);
     const keys0F = Object.keys(KEYS_0F).map(Number);
     this.every(3500, () => {
-      if (Math.random() < 0.7) this.key0E = keys0E[Math.floor(Math.random() * keys0E.length)];
-      else this.key0F = keys0F[Math.floor(Math.random() * keys0F.length)];
-      this.later(250 + Math.random() * 400, () => {
+      const r = Math.random();
+      if (r < 0.65) this.key0E = keys0E[Math.floor(Math.random() * keys0E.length)];
+      else if (r < 0.9) this.key0F = keys0F[Math.floor(Math.random() * keys0F.length)];
+      else this.ta = true;
+      // Mostly short taps; about one press in four is held for 1.5-3 s.
+      const hold = Math.random() < 0.25 ? 1500 + Math.random() * 1500 : 250 + Math.random() * 400;
+      this.later(hold, () => {
         this.key0E = 0;
         this.key0F = KEY_0F_IDLE;
+        this.ta = false;
       });
     });
-    if (this.mode.startsWith('bench')) this.bootBench();
+    if (this.mode === 'carsim') this.bootCarsim();
     else this.bootCar();
   }
 
@@ -102,27 +144,26 @@ class DemoBoard {
     return [0x80 | c, this.key0E, 0x00, this.key0E ? 0x01 : 0x00, 0xa0, 0, 0, 0];
   }
   private buttons0F() {
-    return [Math.floor(Math.random() * 256), 0x40 | (this.cnt & 0x0f), this.key0F, 0x2a, 0, 0, 0, 0];
+    return [Math.floor(Math.random() * 256), 0x40 | (this.cnt & 0x0f), this.key0F, 0x2a | (this.ta ? 0x40 : 0), 0, 0, 0, 0];
   }
 
-  private bootBench() {
-    const levels = [0x64, 0x32, 0x0b, 0x00];
+  private bootCarsim() {
     this.later(1000, () => {
-      this.benchState = 'sending';
-      this.out('bench: bus quiet, sending');
-      this.level = 0;
-      if (this.light < 0) this.out('bench: 0x0D byte 0 = ' + hex(levels[0]));
-      this.every(3000, () => {
-        if (this.light >= 0) return;
-        this.level = (this.level + 1) % levels.length;
-        this.out('bench: 0x0D byte 0 = ' + hex(levels[this.level]));
-      });
+      this.carsimState = 'sending';
+      this.out('carsim: bus quiet, sending');
       let slot = 0;
       this.every(20, () => {
-        const id = [0x0d, 0x0e, 0x0f][slot++ % 3];
-        const b = this.light >= 0 ? this.light : levels[this.level];
-        if (id === 0x0d) this.frame(0x0d, this.mode === 'bench1' ? [b, 0xf9, 0xff, 0x3f] : [b, 0x7f, b, 0x3f]);
-        else if (id === 0x0e) this.frame(0x0e, this.buttons0E());
+        const sched = this.live.on ? [0x0d, 0x0e, 0x0f] : [0x0e, 0x0f];
+        const id = sched[slot++ % sched.length];
+        if (id === 0x0d) {
+          const s = this.live;
+          const b = s.carlevel === 'steps' ? DEMO_CAR_LEVEL : s.carlevel;
+          if (b !== this.lastCarLevel) {
+            this.out(`backlight: car brightness ${b}`);
+            this.lastCarLevel = b;
+          }
+          this.frame(0x0d, s.carframe === 'mqb' ? [this.wheelLevel(b), 0xf9, 0xff, 0x3f] : [b, 0x7f, b, 0x3f]);
+        } else if (id === 0x0e) this.frame(0x0e, this.buttons0E());
         else this.frame(0x0f, this.buttons0F());
       });
     });
@@ -131,15 +172,13 @@ class DemoBoard {
   private bootCar() {
     const schedule = [0x0d, 0x0e, 0x0f, 0x11, 0x0e, 0x0f, 0x3a, 0x13, 0x0e, 0x0f, 0x11, 0x0e, 0x0f];
     let slot = 0;
-    let carLevel = 0x64;
-    this.every(6000, () => {
-      carLevel = carLevel === 0x64 ? 0x0b : 0x64;
-    });
     this.every(10, () => {
       const id = schedule[slot++ % schedule.length];
       if (id === 0x0d) {
+        const carLevel = DEMO_CAR_LEVEL;
         const car = [carLevel, 0x7f, carLevel, 0x3f];
-        this.frame(0x0d, car, this.mode === 'bridge' ? [carLevel, 0xf9, 0xff, 0x3f] : null);
+        const rewrite = this.mode === 'normal' && this.live.on;
+        this.frame(0x0d, car, rewrite ? [this.wheelLevel(carLevel), 0xf9, 0xff, 0x3f] : null);
       } else if (id === 0x0e) this.frame(0x0e, this.buttons0E());
       else if (id === 0x0f) this.frame(0x0f, this.buttons0F());
       else if (id === 0x11) this.frame(0x11, [0xf0, 0x0c, 0x22, 0x2b, 0x32, 0, 0, 0]);
@@ -148,35 +187,90 @@ class DemoBoard {
     });
   }
 
-  private input(text: string) {
-    for (const cmd of text.split('\n').map((s) => s.trim()).filter(Boolean)) {
-      let m: RegExpMatchArray | null;
-      if ((m = cmd.match(/^light (auto|\d+)$/)) && this.mode.startsWith('bench')) {
-        if (m[1] === 'auto') {
-          this.light = -1;
-          this.out('bench: light auto');
-        } else if (Number(m[1]) <= 100) {
-          this.light = Number(m[1]);
-          this.out('bench: light ' + this.light);
-        } else this.status();
-      } else if ((m = cmd.match(/^mode (bridge|sniff|bench1|bench2)$/))) {
-        if (m[1] === this.mode) {
-          this.out('mode: already ' + m[1]);
-          continue;
-        }
-        this.out(`mode: ${m[1]} saved, restarting`);
-        this.mode = m[1] as Mode;
-        this.light = -1;
-        const link = this.link;
-        this.stop();
-        setTimeout(() => link && store.lost(link), 30);
-        setTimeout(() => {
-          if (store.want && !store.link) this.open();
-        }, 1500);
-      } else {
-        this.status();
-      }
+  // ---- commands ----
+
+  private setLight(key: string, v: string): string | null {
+    const s = this.live;
+    const level = (x: string) => (/^\d+$/.test(x) && Number(x) <= 100 ? Number(x) : null);
+    if (key === 'mode') {
+      if (v !== 'follow' && v !== 'fixed') return 'mode is follow or fixed';
+      s.mode = v;
+    } else if (key === 'min') {
+      const n = level(v);
+      if (n == null) return 'min is 0-100';
+      s.min = n;
+    } else if (key === 'level') {
+      const n = level(v);
+      if (n == null) return 'level is 0-100';
+      s.level = n;
+    } else if (key === 'carlevel') {
+      const n = v === 'steps' ? 'steps' : level(v);
+      if (n == null) return 'carlevel is steps or 0-100';
+      s.carlevel = n;
+    } else if (key === 'carframe') {
+      if (v !== 'id' && v !== 'mqb') return 'carframe is id or mqb';
+      s.carframe = v;
+    } else {
+      return 'settings are mode, min, level, carlevel, carframe';
     }
+    return null;
+  }
+
+  private input(text: string) {
+    for (const cmd of text.split('\n').map((x) => x.trim()).filter(Boolean)) {
+      const w = cmd.split(/\s+/);
+      if (w.length > 3) this.out('error: too many words');
+      else if (w[0] === 'status') this.status();
+      else if (w[0] === 'help') this.help();
+      else if (w[0] === 'save') {
+        this.saved = { ...this.live };
+        this.unsaved = false;
+        this.out('settings: saved');
+      } else if (w[0] === 'revert') {
+        this.live = { ...this.saved };
+        this.unsaved = false;
+        this.status();
+      } else if (w[0] === 'defaults') {
+        this.live = { ...LIGHT_DEFAULTS };
+        this.unsaved = true;
+        this.status();
+      } else if (w[0] === 'mode' && w.length === 2) {
+        if (!['normal', 'passive', 'carsim'].includes(w[1])) this.out('error: mode is normal, passive or carsim');
+        else if (w[1] === this.mode) this.out(`mode: already ${w[1]}`);
+        else this.restart(w[1] as Mode);
+      } else if (w[0] === 'backlight') {
+        if (w.length === 1) this.lightHelp();
+        else if (w.length === 2 && (w[1] === 'on' || w[1] === 'off')) {
+          this.live.on = w[1] === 'on';
+          this.unsaved = true;
+          this.out(this.moduleLine());
+        } else if (w.length === 2 && w[1] === 'defaults') {
+          this.live = { ...LIGHT_DEFAULTS, on: this.live.on };
+          this.unsaved = true;
+          this.out(this.moduleLine());
+        } else if (w.length === 3) {
+          const err = this.setLight(w[1], w[2]);
+          if (err) this.out(`error: backlight: ${err}`);
+          else {
+            this.unsaved = true;
+            this.out(this.moduleLine());
+          }
+        } else this.out('error: backlight: expected: on, off, defaults or <setting> <value>');
+      } else this.out('error: unknown command, type help');
+    }
+  }
+
+  private restart(mode: Mode) {
+    this.out(`mode: ${mode} saved, restarting`);
+    this.saved = { ...this.live };
+    this.unsaved = false;
+    this.mode = mode;
+    const link = this.link;
+    this.stop();
+    setTimeout(() => link && store.lost(link), 30);
+    setTimeout(() => {
+      if (store.want && !store.link) this.open();
+    }, 1500);
   }
 }
 

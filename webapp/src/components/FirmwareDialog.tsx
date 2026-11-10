@@ -5,7 +5,6 @@ import {
   Button,
   Circle,
   CloseButton,
-  Code,
   Dialog,
   Flex,
   List,
@@ -15,15 +14,16 @@ import {
   Text,
 } from '@chakra-ui/react';
 import { CircleCheck, Cpu, FileUp, HardDrive, TriangleAlert } from 'lucide-react';
-import { demo } from '../console/demo';
 import { restartIntoBootloader } from '../console/serial';
 import { parseUf2, type Uf2Info } from '../console/uf2';
 import { useConsole } from '../useConsole';
+import { t } from '../i18n';
+import { Rich } from '../i18n/Rich';
 
 function Step({ n, title, done, children }: { n: number; title: string; done: boolean; children: ReactNode }) {
   return (
     <Flex gap="3" align="flex-start">
-      <Circle size="7" flexShrink="0" bg={done ? 'green.500' : 'gray.100'} color={done ? 'white' : 'gray.700'} fontWeight="semibold" textStyle="sm">
+      <Circle size="7" flexShrink="0" bg={done ? 'green.500' : 'gray.200'} color={done ? 'white' : 'gray.700'} fontWeight="semibold" textStyle="sm">
         {done ? <CircleCheck size={16} /> : n}
       </Circle>
       <Box flex="1" minW="0">
@@ -39,19 +39,19 @@ function Step({ n, title, done, children }: { n: number; title: string; done: bo
 function FileSummary({ f }: { f: Uf2Info }) {
   const kb = (f.bytes.length / 1024).toFixed(0);
   return (
-    <Box mt="2" p="3" bg="gray.50" borderRadius="md" borderWidth="1px" textStyle="sm">
+    <Box mt="2" p="3" bg="gray.100" borderRadius="md" borderWidth="1px" textStyle="sm">
       <Text fontWeight="medium" wordBreak="break-all">
         {f.fileName}
       </Text>
       <Text color="fg.muted" textStyle="xs">
-        {kb} KB · {f.blocks} blocks
-        {f.blocks ? ` · flash 0x${f.start.toString(16)}–0x${f.end.toString(16)}` : ''}
+        {t.firmware.fileSize(kb, f.blocks)}
+        {f.blocks ? t.firmware.flashRange(f.start.toString(16), f.end.toString(16)) : ''}
       </Text>
       {f.errors.length > 0 ? (
         <Alert.Root status="error" mt="2" size="sm">
           <Alert.Indicator />
           <Alert.Content>
-            <Alert.Title>This file can't be used</Alert.Title>
+            <Alert.Title>{t.firmware.cantUse}</Alert.Title>
             <Alert.Description>
               <List.Root ps="4">
                 {f.errors.map((e) => (
@@ -64,21 +64,20 @@ function FileSummary({ f }: { f: Uf2Info }) {
       ) : (
         <Stack gap="1" mt="2">
           <Flex gap="2" align="center" color="green.700">
-            <CircleCheck size={14} /> RP2040 firmware
+            <CircleCheck size={14} /> {t.firmware.isRp2040}
           </Flex>
           {f.isThisProject ? (
             <Flex gap="2" align="center" color="green.700">
-              <CircleCheck size={14} /> This project's firmware (lin_light_bridge)
+              <CircleCheck size={14} /> {t.firmware.isThisProject}
             </Flex>
           ) : (
             <Flex gap="2" align="center" color="orange.600">
-              <TriangleAlert size={14} /> Not this project's firmware: it doesn't contain the name lin_light_bridge.
+              <TriangleAlert size={14} /> {t.firmware.notThisProject}
             </Flex>
           )}
           {f.touchesModeSector && (
             <Flex gap="2" align="center" color="orange.600">
-              <TriangleAlert size={14} /> It overwrites the last flash sector, so the stored mode is lost (the board
-              starts in bridge).
+              <TriangleAlert size={14} /> {t.firmware.overwritesSettings}
             </Flex>
           )}
         </Stack>
@@ -96,7 +95,6 @@ export function FirmwareDialog({ open, onOpenChange }: { open: boolean; onOpenCh
   const [phase, setPhase] = useState<Phase>('idle');
   const [error, setError] = useState<string | null>(null);
   const [writtenAt, setWrittenAt] = useState(0);
-  const [demoFlow, setDemoFlow] = useState(false);
 
   const fileOk = !!file && file.errors.length === 0;
   const canSave = typeof window !== 'undefined' && 'showSaveFilePicker' in window;
@@ -112,33 +110,21 @@ export function FirmwareDialog({ open, onOpenChange }: { open: boolean; onOpenCh
 
   async function restart() {
     setError(null);
-    if (s.link?.kind === 'demo') {
-      setDemoFlow(true);
-      demo.enterUpdateMode();
-      return;
-    }
-    setDemoFlow(false);
     await restartIntoBootloader();
   }
 
   async function copy() {
     if (!file) return;
     setError(null);
-    if (demoFlow) {
-      setPhase('written');
-      setWrittenAt(Date.now());
-      demo.finishUpdate();
-      return;
-    }
     let handle: FileSystemFileHandle;
     try {
       handle = await window.showSaveFilePicker({
         suggestedName: 'lin_light_bridge.uf2',
-        types: [{ description: 'UF2 firmware', accept: { 'application/octet-stream': ['.uf2'] } }],
+        types: [{ description: t.firmware.pickerDescription, accept: { 'application/octet-stream': ['.uf2'] } }],
       });
     } catch (e) {
       if ((e as DOMException).name !== 'AbortError') {
-        setError(`The browser can't save there: ${(e as Error).message}. Drag the file onto the RPI-RP2 drive instead.`);
+        setError(t.firmware.cantSaveThere((e as Error).message));
         setPhase('error');
       }
       return;
@@ -155,13 +141,14 @@ export function FirmwareDialog({ open, onOpenChange }: { open: boolean; onOpenCh
       setWrittenAt(Date.now());
       setPhase('written');
     } catch (e) {
-      setError(`Writing failed: ${(e as Error).message}. Drag the file onto the RPI-RP2 drive instead.`);
+      setError(t.firmware.writeFailed((e as Error).message));
       setPhase('error');
     }
   }
 
-  const connected = !!s.link;
-  const inUpdate = s.updating || demoFlow;
+  const connected = s.link?.kind === 'serial';
+  const isDemo = s.link?.kind === 'demo';
+  const inUpdate = s.updating;
 
   return (
     <Dialog.Root
@@ -170,7 +157,6 @@ export function FirmwareDialog({ open, onOpenChange }: { open: boolean; onOpenCh
         if (!e.open && back) {
           setPhase('idle');
           setWrittenAt(0);
-          setDemoFlow(false);
         }
         onOpenChange(e.open);
       }}
@@ -185,19 +171,18 @@ export function FirmwareDialog({ open, onOpenChange }: { open: boolean; onOpenCh
             <Dialog.Header>
               <Dialog.Title>
                 <Flex gap="2" align="center">
-                  <Cpu size={20} /> Firmware update
+                  <Cpu size={20} /> {t.firmware.title}
                 </Flex>
               </Dialog.Title>
             </Dialog.Header>
             <Dialog.Body>
               <Text color="fg.muted" textStyle="sm" mb="5">
-                Copies a new firmware file to the RP2040-Zero over USB. The stored mode is kept. While the board is in
-                update mode its bypass is closed, so the buttons keep working (without backlight).
+                {t.firmware.intro}
               </Text>
               <Stack gap="5">
-                <Step n={1} title="Choose the firmware file" done={fileOk}>
+                <Step n={1} title={t.firmware.step1} done={fileOk}>
                   <Button size="sm" variant="outline" onClick={() => input.current?.click()}>
-                    <FileUp /> Choose .uf2 file
+                    <FileUp /> {t.firmware.chooseFile}
                   </Button>
                   <input
                     ref={input}
@@ -210,48 +195,47 @@ export function FirmwareDialog({ open, onOpenChange }: { open: boolean; onOpenCh
                     }}
                   />
                   <Text textStyle="xs" color="fg.muted" mt="1.5">
-                    The build writes it to <Code size="sm">firmware/build/lin_light_bridge.uf2</Code>.
+                    <Rich text={t.firmware.buildPath} />
                   </Text>
                   {file && <FileSummary f={file} />}
                 </Step>
 
-                <Step n={2} title="Put the board in update mode" done={inUpdate || back}>
-                  {connected ? (
+                <Step n={2} title={t.firmware.step2} done={inUpdate || back}>
+                  {isDemo ? (
+                    <Text textStyle="sm">{t.firmware.demoCantUpdate}</Text>
+                  ) : connected ? (
                     <>
                       <Button size="sm" variant="outline" onClick={() => void restart()}>
-                        Restart board into update mode
+                        {t.firmware.restartButton}
                       </Button>
                       <Text textStyle="xs" color="fg.muted" mt="1.5">
-                        The board leaves the serial port and shows up as a USB drive named <b>RPI-RP2</b>.
+                        <Rich text={t.firmware.restartHint} />
                       </Text>
                     </>
                   ) : inUpdate ? (
-                    <Text textStyle="sm">The board is in update mode: a drive named RPI-RP2 should be visible.</Text>
+                    <Text textStyle="sm">{t.firmware.inUpdate}</Text>
                   ) : (
                     <Text textStyle="sm">
-                      Connect the board first and use the button here, or hold the <b>BOOT</b> button on the
-                      RP2040-Zero while plugging in USB. Either way a drive named <b>RPI-RP2</b> appears.
+                      <Rich text={t.firmware.howToUpdateMode} />
                     </Text>
                   )}
                 </Step>
 
-                <Step n={3} title="Copy the firmware to the board" done={phase === 'written'}>
-                  {(canSave || demoFlow) && (
+                <Step n={3} title={t.firmware.step3} done={phase === 'written'}>
+                  {canSave && (
                     <Button
                       size="sm"
                       colorPalette="blue"
-                      disabled={!fileOk || (demoFlow && !inUpdate)}
+                      disabled={!fileOk || isDemo}
                       loading={phase === 'writing'}
-                      loadingText="Writing…"
+                      loadingText={t.firmware.writing}
                       onClick={() => void copy()}
                     >
-                      <HardDrive /> {demoFlow ? 'Copy (simulated)' : 'Save to the RPI-RP2 drive…'}
+                      <HardDrive /> {t.firmware.saveButton}
                     </Button>
                   )}
                   <Text textStyle="xs" color="fg.muted" mt="1.5">
-                    {canSave
-                      ? 'In the save dialog, open the RPI-RP2 drive and click Save. If the browser refuses to save there, drag the .uf2 file onto the RPI-RP2 drive in File Explorer instead. That works the same.'
-                      : 'Drag the .uf2 file onto the RPI-RP2 drive in File Explorer.'}
+                    {canSave ? t.firmware.saveHint : t.firmware.dragHint}
                   </Text>
                   {error && (
                     <Alert.Root status="error" mt="2" size="sm">
@@ -261,18 +245,18 @@ export function FirmwareDialog({ open, onOpenChange }: { open: boolean; onOpenCh
                   )}
                 </Step>
 
-                <Step n={4} title="The board restarts with the new firmware" done={back}>
+                <Step n={4} title={t.firmware.step4} done={back}>
                   {back ? (
                     <Text textStyle="sm" color="green.700">
-                      The board is back, in {s.mode} mode.
+                      {t.firmware.back(s.mode ?? '')}
                     </Text>
                   ) : phase === 'written' ? (
                     <Flex gap="2" align="center" textStyle="sm">
-                      <Spinner size="sm" /> Waiting for the board to come back…
+                      <Spinner size="sm" /> {t.firmware.waitingForBoard}
                     </Flex>
                   ) : (
                     <Text textStyle="sm" color="fg.muted">
-                      It restarts by itself once the copy is complete, and this page reconnects.
+                      {t.firmware.restartsByItself}
                     </Text>
                   )}
                 </Step>
@@ -280,7 +264,7 @@ export function FirmwareDialog({ open, onOpenChange }: { open: boolean; onOpenCh
             </Dialog.Body>
             <Dialog.Footer>
               <Dialog.ActionTrigger asChild>
-                <Button variant="outline">{back ? 'Done' : 'Close'}</Button>
+                <Button variant="outline">{back ? t.firmware.done : t.firmware.close}</Button>
               </Dialog.ActionTrigger>
             </Dialog.Footer>
             <Dialog.CloseTrigger asChild>
