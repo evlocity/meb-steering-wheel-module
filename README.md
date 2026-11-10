@@ -461,7 +461,7 @@ page shows:
   installing" have to be ticked, and the switch stays blocked while frames show another
   LIN master is active on the bus;
 * every module as its own card with an **Active**/**Inactive** switch (green when on,
-  red when off), **Reset settings** (asks for a second click) and reload buttons, and
+  red when off) and a reload button, and
   its settings, with controls built from the
   firmware's own `help` and `<module>` output, so a new module shows up without changing
   the app. An inactive module is greyed out and its settings are locked. The list stays

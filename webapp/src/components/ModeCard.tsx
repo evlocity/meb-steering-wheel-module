@@ -175,7 +175,7 @@ export function ModeCard() {
               </Dialog.Header>
               <Dialog.Body>
                 <Text>{target?.description}</Text>
-                <Text mt="3" color="fg.muted" textStyle="sm">
+                <Text mt="3" color="fg.muted" textStyle="sm" fontStyle="italic">
                   {t.modeCard.confirmNote}
                 </Text>
               </Dialog.Body>

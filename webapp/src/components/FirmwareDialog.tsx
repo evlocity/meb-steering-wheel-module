@@ -176,9 +176,11 @@ export function FirmwareDialog({ open, onOpenChange }: { open: boolean; onOpenCh
               </Dialog.Title>
             </Dialog.Header>
             <Dialog.Body>
-              <Text color="fg.muted" textStyle="sm" mb="5">
-                {t.firmware.intro}
-              </Text>
+              <List.Root ps="5" gap="1" color="fg.muted" textStyle="sm" mb="5">
+                {t.firmware.intro.map((line) => (
+                  <List.Item key={line}>{line}</List.Item>
+                ))}
+              </List.Root>
               <Stack gap="5">
                 <Step n={1} title={t.firmware.step1} done={fileOk}>
                   <Button size="sm" variant="outline" onClick={() => input.current?.click()}>

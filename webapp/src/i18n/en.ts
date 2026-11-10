@@ -31,11 +31,11 @@ export const en = {
   modes: {
     normal: {
       title: 'Normal',
-      description: 'In the LIN wire: the bridge runs and the modules that are on rewrite their frames.',
+      description: 'Normal mode: the bridge is operative and modules rewrite frames.',
     },
     passive: {
       title: 'Passive',
-      description: 'Bypass closed, the board never transmits and only logs. The modules just observe.',
+      description: 'Passive mode: the board does not transmit anything and only logs traffic.',
     },
     carsim: {
       title: 'Car sim',
@@ -79,14 +79,11 @@ export const en = {
     inactive: 'Inactive',
     switchOff: 'Switch the module off (not saved until you save)',
     switchOn: 'Switch the module on (not saved until you save)',
-    resetSettings: 'Reset settings',
-    resetConfirm: 'Click to confirm',
-    resetHint: "Put this module's settings back to its defaults (not saved until you save)",
     reloadLabel: (module: string) => `Reload ${module} settings and help from the board`,
     reloadHint: 'Reload settings and help from the board',
     carsimBox: 'Car sim',
     footer: 'Changes apply right away but are not saved yet.',
-    allDefaults: 'All defaults',
+    allDefaults: 'Reset all defaults',
     allDefaultsTitle: 'Reset all modules to their defaults?',
     allDefaultsText: "Every module's settings go back to the defaults. Nothing is saved to flash until you click Save settings.",
     allDefaultsConfirm: 'Reset all',
@@ -109,7 +106,7 @@ export const en = {
   },
 
   buttons: {
-    title: 'Buttons',
+    title: 'Button presses',
     travelAssist: 'Travel Assist', // frame 0x0F byte 3, bit 0x40
     pressOne: 'Press a button on the wheel.',
     // Codes from waldo22's capture2.txt (frame 0x0E byte 1, frame 0x0F byte 2).
@@ -223,15 +220,15 @@ export const en = {
     couldNotOpen: (why: string) =>
       `Could not open the board: ${why}. Is another program (a serial terminal) still connected to it?`,
     couldNotReopen: (why: string) => `Could not reopen the board: ${why}`,
-    restartingIn: (mode: string) => `The board saves its settings and restarts in ${mode} mode…`,
+    restarting: 'Saving settings and restarting board…',
     firmwareUpdated: (mode: string) => `Firmware updated. The board is back in ${mode} mode.`,
   },
 
   toasts: {
     saved: 'Settings saved to flash.',
-    reverted: 'Unsaved changes undone. The settings are back to what is in flash.',
+    reverted: 'Unsaved changes discarded.',
     saveFailed: 'The board could not save the settings to flash.',
-    allDefaults: 'All modules are back to their defaults. Save to keep them.',
+    allDefaults: 'Default settings restored for all modules.',
     moduleDefaults: (module: string) => `${module}: settings back to the defaults. Save to keep them.`,
     moduleActive: (module: string, active: boolean) => `${module} is now ${active ? 'active' : 'inactive'}.`,
     boardSays: (text: string) => `The board says: ${text}`,
@@ -240,8 +237,11 @@ export const en = {
 
   firmware: {
     title: 'Firmware update',
-    intro:
-      'This copies a new firmware file to the RP2040-Zero over USB. The board keeps its saved mode and module settings, but loses unsaved changes when it restarts. In update mode its bypass is closed, so the buttons keep working without backlight.',
+    intro: [
+      'Copies a new firmware file to the RP2040-Zero over USB.',
+      'Saved settings and operation mode are kept (written to flash), any unsaved changes are lost.',
+      'In update mode, the board keeps operating under passive mode.',
+    ],
     step1: 'Choose the firmware file',
     chooseFile: 'Choose .uf2 file',
     buildPath: 'The build writes it to `firmware/build/lin_light_bridge.uf2`.',
@@ -261,10 +261,10 @@ export const en = {
     cantSaveThere: (why: string) => `The browser can't save there: ${why}. Drag the file onto the RPI-RP2 drive instead.`,
     writeFailed: (why: string) => `Writing failed: ${why}. Drag the file onto the RPI-RP2 drive instead.`,
     pickerDescription: 'UF2 firmware',
-    step4: 'The board restarts with the new firmware',
+    step4: 'Restarts with the new firmware',
     back: (mode: string) => `The board is back, in ${mode} mode.`,
     waitingForBoard: 'Waiting for the board to come back…',
-    restartsByItself: 'It restarts by itself once the copy is complete, and this page reconnects.',
+    restartsByItself: 'The board restarts itself once the copy is complete, and this page reconnects.',
     done: 'Done',
     close: 'Close',
     fileSize: (kb: string, blocks: number) => `${kb} KB · ${blocks} blocks`,

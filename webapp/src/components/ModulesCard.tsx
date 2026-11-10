@@ -213,10 +213,6 @@ function ModuleSwitch({ m, live }: { m: ModuleInfo; live: boolean }) {
 
 function ModuleCard({ m, live }: { m: ModuleInfo; live: boolean }) {
   const s = useConsole();
-  const [confirmReset, setConfirmReset] = useState(false);
-  const resetTimer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(resetTimer.current), []);
-
   const editable = live && m.on;
   const main = m.settings.filter(([k]) => !isCarsimSetting(m.help.get(k)));
   const carsim = m.settings.filter(([k]) => isCarsimSetting(m.help.get(k)));
@@ -235,16 +231,6 @@ function ModuleCard({ m, live }: { m: ModuleInfo; live: boolean }) {
       />
     );
   };
-  const reset = () => {
-    if (!confirmReset) {
-      setConfirmReset(true);
-      resetTimer.current = window.setTimeout(() => setConfirmReset(false), 4000);
-      return;
-    }
-    window.clearTimeout(resetTimer.current);
-    setConfirmReset(false);
-    void s.send(`${m.name} defaults`);
-  };
 
   return (
     <Box
@@ -261,16 +247,6 @@ function ModuleCard({ m, live }: { m: ModuleInfo; live: boolean }) {
         <Spacer />
         <Flex gap="1.5" align="center">
           <ModuleSwitch m={m} live={live} />
-          <Button
-            size="xs"
-            variant={confirmReset ? 'solid' : 'outline'}
-            colorPalette={confirmReset ? 'orange' : 'gray'}
-            disabled={!live}
-            onClick={reset}
-            title={t.modules.resetHint}
-          >
-            <RotateCcw /> {confirmReset ? t.modules.resetConfirm : t.modules.resetSettings}
-          </Button>
           <IconButton
             size="xs"
             variant="ghost"

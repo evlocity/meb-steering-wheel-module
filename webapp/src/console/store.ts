@@ -375,7 +375,7 @@ class ConsoleStore {
     let m: RegExpMatchArray | null;
     if ((m = line.match(/^mode: (\w+) saved, restarting/))) {
       this.restarting = m[1] as Mode;
-      this.setNotice({ status: 'info', text: t.notices.restartingIn(m[1]) });
+      this.setNotice({ status: 'info', text: t.notices.restarting });
     } else if ((m = line.match(/^mode: already (\w+)/))) {
       this.mode = m[1] as Mode;
     } else if ((m = line.match(/^mode: (\w+)(?: \((.*)\))?$/)) && OPERATION_MODES.includes(m[1] as Mode)) {
