@@ -456,6 +456,106 @@ Request: version the firmware for updates, with an increasing build number per v
   the same as or older than the board's. It doesn't block the update. After the update it
   warns if the board comes back with a different build than the file's.
 
+## 17. Second full validation (11 Nov)
+
+Request: validate the PCB again in full: is it OK, free of mistakes and safe to use. Nothing
+on the board was changed. All checks ran on a copy of the project.
+
+**What was checked**
+
+- **Changes since 8 Nov** (`git diff`): only the stackup colours, U1's 3D model and its
+  description. Copper, placement and silkscreen are the same.
+- **KiCad 10.0.6:** ERC 0 violations. DRC with all severities and schematic parity: 0
+  violations, 0 unconnected, 0 parity issues.
+- **Nets:** every pad on the board against `netlist.py` (19 footprints, 0 mismatches), and
+  every schematic pin's function against the net on it.
+- **Datasheets, read again:** TJA1021 (NXP rev 9), TPS7B81-Q1 (TI SBVS370F), CPC1117N (IXYS
+  R09), SMAJ26A (Diodes Inc.), and Waveshare's pinout and dimension drawings for the
+  RP2040-Zero (row spacing 18.00 − 2 × 1.38 = 15.24 mm, 2.54 mm pitch). Pin numbers, pin
+  functions and voltage limits all match the board. K1's pads match IXYS's land pattern
+  (0.60 × 1.30 mm pads, 5.60 mm between rows; the footprint has 0.55 × 1.45 mm and 5.50 mm).
+- **Firmware:** the pins in `config.h` match the board (GP1–GP7, GP8 unconnected).
+- **Clearances, measured separately from DRC:** smallest 0.200 mm (inside U4's footprint)
+  and 0.202 mm (the GND trace next to the J1/J2 pads). Copper to board edge 0.5 mm or more.
+  Holes: 18 × 1.0 mm (module pins), 11 vias 0.6/0.3 mm.
+- **Silkscreen:** each of the 8 net labels sits beside a trace of that net, and each
+  connector pin name sits at the pad of that net.
+- **Fab files:** fresh gerber, drill, placement and BOM exports are identical to
+  `hardware/fab/` and to the zip. The LCSC numbers were checked against JLCPCB's part pages.
+
+**Result: no wiring or manufacturing mistakes.** The board does what the schematic says, the
+schematic matches the datasheets, and the bypass still fails safe. Five points came out of
+it, none of them a wiring error:
+
+| # | Finding | What to do |
+|---|---|---|
+| 1 | **K1 (CPC1117NTR, C150424) is out of stock at JLCPCB** (0, pre-order only; 827 on 4 Nov). The other parts are in stock (U4: 117). | Pre-order it, leave K1 off the assembly and solder it by hand (SOP-4, 2.54 mm pitch), or use an in-stock relay of the same IXYS family and package: CPC1130N (C1558974, 350 V, 120 mA, 30 Ω, 147 in stock) or CPC1135N (C459808, 350 V, 35 Ω, 275). Their datasheets haven't been read yet. |
+| 2 | **U4 will run hot.** Its thermal pad only connects to 0.4 mm traces, and there is no copper area or via under it. TI's chart (figure 7-1) gives 133 °C/W with 1 cm² of copper per layer; this board has about a tenth of that, so the estimate is 200–270 °C/W. At about 37 mA from the 5 V rail (RP2040 at 125 MHz with both cores busy, K1's LED) and 14 V in, U4 dissipates about 0.3 W: **roughly 60–80 °C above the air around the board**. The limit is 150 °C junction; thermal shutdown is at 175 °C, and it fails safe (5 V drops, bypass closes, buttons work unlit). Fine in a cool cabin, little margin after a hot soak. An estimate, not a measurement. | Add GND copper at U4 (a wide GND trace on top plus a bottom area with vias), and/or cut the load in firmware by running the RP2040 at 48 MHz (done, §18). Measure U4's temperature on the first board. |
+| 3 | **Silkscreen text is under JLCPCB's stated minimum:** 0.8 mm high with 0.12 mm strokes; JLCPCB says 1.0 mm and 0.15 mm, below which text "will be unidentifiable". It usually still prints readable. | Raise to 1.0/0.15 mm where it fits, at least the connector pin names. |
+| 4 | **C6 (2.2 µF) has little margin.** TI asks for 1 µF or more *effective* capacitance; a 2.2 µF 16 V 0603 at 5 V is about 1.3–1.5 µF, and the module adds its own. Within spec. | Optional, BOM only: 4.7 µF 16 V (C19666) or 10 µF 10 V (C19702), both 0603 basic parts. |
+| 5 | **R1 (1 kΩ master pull-up) runs at about 55–70 mW** of its 100 mW while the bus is busy. Within rating. | Optional, next revision: 0805. |
+
+**Safe to use?** The board itself is: reverse-polarity diode, TVS, current-limited
+regulator, 20 µA or so asleep, and the bus is joined again whenever the board is unpowered,
+reset or overheated. Three things belong to the installation, not the board:
+
+- **Inline fuse.** The board, the GH contacts (1 A) and the 26 AWG pigtails are much thinner
+  than the car's own wiring, and the car's fuse is sized for that wiring. A 1 A fuse in the
+  KL30 wire on the car side protects all of it if a wire chafes through or a capacitor
+  fails short. Measure the wheel's KL30 current at bring-up first; use 2 A if it draws more
+  than about 0.5 A.
+- **USB** only through the isolator (or a cable with VBUS cut) while 12 V is connected
+  (README §3).
+- **Airbag:** battery disconnected and the wait observed before unplugging it; the adapter
+  fixed where it can't reach the airbag or the clock spring (README §6).
+
+Wire the pigtails by the names on the silkscreen, not by wire colour or pin number, and
+check each one with a multimeter before plugging in: ready-made GH cables exist in both
+straight and crossed versions.
+
+## 18. Heatsink question, and processor speed as a setting (11 Nov)
+
+**Question: can a stick-on heatsink go on the 5 V regulator?** Yes, but it is the weakest
+fix. U4 sheds its heat through the pad underneath; TI rates the plastic top at 85.8 °C/W
+against 13.8 °C/W for the bottom pad. Estimated effect: 25–35 % less temperature rise. If
+used, it has to be ceramic (a metal one overhangs C6 and R4 and could short them), about
+6 × 6 mm and at most 5 mm tall (there is about 8 mm under the lid; a 9 × 9 mm one hits the
+case wall or rests on U2), set about 1 mm away from the board edge to clear the lid's lip,
+and glued with thermal adhesive: the chip top offers a sticker only 4 mm².
+
+**Request: make the processor speed a setting, also in the console app, in the Operation
+mode section.**
+
+- **Command:** `cpu 48|125` (MHz). Like the operation mode it is fixed for a run: the
+  command saves the settings and restarts, in the same operation mode (car sim included).
+  `status` prints `cpu: 48 MHz`; `cpu` alone prints the same line.
+- **Default 48 MHz**, also for boards with settings saved by older firmware. 125 MHz is the
+  Pico SDK's own speed.
+- **How:** right after the settings load and before the UARTs and USB start, `main()` calls
+  the SDK's `set_sys_clock_48mhz()`: the system clock then comes from the USB PLL and the
+  system PLL is switched off.
+- **Why it is safe at 48 MHz:** nothing in the firmware counts processor cycles. The bridge's
+  release time, the injection delay and the carsim break all read the microsecond timer.
+  The car-side UART interrupt (with the rewrite start inlined) runs from RAM, and the bridge
+  loop takes about 260 ns per pass against a 52 µs bit. The LIN baud divider is exact at
+  48 MHz (156.25).
+- **Storage:** a system record (key `0xF0`, one byte: the speed in MHz) in front of the
+  module records in the settings sector. The format number stays 1: older firmware skips
+  the record as an unknown module, and settings saved by older firmware still load.
+- **Estimate, not measured:** about 37 mA from the 5 V rail at 125 MHz against about 23 mA
+  at 48 MHz, so U4 goes from about 0.33 W to about 0.2 W at 14 V (roughly 40 % less heat).
+- **Dropped:** more speeds (below 48 MHz the saving flattens out, because K1's LED and the
+  USB PLL stay on, while the timing margin shrinks), and changing the speed without a
+  restart (the UART dividers and a running bridge would have to be re-synchronised).
+- **Console app:** a **Processor speed** row under the mode buttons in the Operation mode
+  card, with 48 MHz and 125 MHz buttons. It uses the same confirm dialog and restart
+  handling as a mode switch. With firmware before build 3 (no `cpu:` line in `status`) the
+  buttons are greyed out with a note to update. The demo board has the command too.
+- **Firmware build 3.** The firmware and the web app build, and the option was tried on
+  the demo board (switch, confirm, restart, `cpu 99`, `cpu` on its own, a mode switch
+  afterwards). **Not run on a real board yet:** on the first one, check that `status`
+  shows `cpu: 48 MHz`, and do the scope checks of bring-up step 2 at 48 MHz.
+
 ---
 
 ## Tooling notes

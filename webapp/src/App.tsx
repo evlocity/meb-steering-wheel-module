@@ -12,6 +12,7 @@ import { FirmwareDialog } from './components/FirmwareDialog';
 import { FramesCard } from './components/FramesCard';
 import { LogCard } from './components/LogCard';
 import { ModeCard } from './components/ModeCard';
+import { SettingsCard } from './components/SettingsCard';
 import { ModulesCard } from './components/ModulesCard';
 import { Notices } from './components/Notices';
 
@@ -99,6 +100,7 @@ export function App() {
         <Grid templateColumns={{ base: 'minmax(0, 1fr)', lg: 'repeat(2, minmax(0, 1fr))' }} gap="4">
           <Stack gap="4" minW="0">
             <ModeCard />
+            <SettingsCard />
             <ModulesCard />
           </Stack>
           <Stack gap="4" minW="0">

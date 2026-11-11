@@ -1,5 +1,6 @@
 #include <string.h>
 
+#include "bus.h"
 #include "module.h"
 #include "pico.h"
 
@@ -23,4 +24,13 @@ int module_index(const module_t *m) {
         if (modules[i] == m) return (int)i;
     }
     return -1;
+}
+
+void modules_sync(void) {
+    static bool loaded[count_of(modules)];
+    for (unsigned i = 0; i < module_count; i++) {
+        if (module_on[i] && !loaded[i] && modules[i]->load) modules[i]->load();
+        loaded[i] = module_on[i];
+    }
+    bus_update_owners();
 }

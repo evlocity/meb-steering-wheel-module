@@ -46,11 +46,18 @@ typedef struct module {
     // Console: print the settings as " key=value" pairs; apply one (NULL = ok, else the error).
     void (*print)(void);
     const char *(*set)(const char *key, const char *value);
+
+    // Called each time the module is switched on (and at start-up when it is on), so it starts
+    // from a clean state instead of whatever it saw before it was switched off. Optional.
+    void (*load)(void);
 } module_t;
 
+// A module that is off is unloaded: none of its hooks run, it owns no frames (they pass
+// unchanged), carsim doesn't send its frames, and its settings can't be changed.
 extern const module_t *const modules[];
 extern const unsigned module_count;
-extern volatile bool module_on[];  // indexed like modules[]
+extern volatile bool module_on[];  // indexed like modules[]; call modules_sync() after changing it
 
 const module_t *module_find(const char *name);
 int module_index(const module_t *m);
+void modules_sync(void);

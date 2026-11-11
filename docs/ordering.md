@@ -9,7 +9,7 @@ for delivery to the Netherlands; check them again before ordering. Design decisi
 
 | Item | Status |
 |---|---|
-| PCBs + assembly (JLCPCB) | New **blue** quote with the net labels, 5 assembled, $68.15, ready at Save to Cart (see §1). The black lines in the cart (also 5 assembled, $68.15) must be removed |
+| PCBs + assembly (JLCPCB) | New **blue** quote with the net labels, 5 assembled, $68.15, ready at Save to Cart (see §1). The black lines in the cart (also 5 assembled, $68.15) must be removed. **11 Nov: K1 is out of stock at JLCPCB, see §1** |
 | Waveshare RP2040-Zero | Have |
 | 9-pin female sockets | Have, not used: the module is soldered straight onto the board on its male headers |
 | JST GH plug kit | Have |
@@ -30,6 +30,10 @@ for delivery to the Netherlands; check them again before ordering. Design decisi
 - Every part on the BOM is in stock there, including the two that are hard to hand-solder:
   the regulator (TPS7B8150QDRVRQ1, 2 × 2 mm WSON with a pad underneath) and the bypass relay
   (CPC1117NTR). Stock on 4 Nov: TJA1021T/20 about 34,000, TPS7B8150 122, CPC1117N 827.
+- **Stock on 11 Nov: CPC1117NTR (K1) is at 0, pre-order only.** TJA1021T/20 24,581,
+  TPS7B8150 117, SMAJ26A 8,888, J1 34,550, J2 18,818. The quote from 8 Nov can't be built
+  as it is. Options (pre-order, hand-solder K1, or an in-stock CPC1130N / CPC1135N) and the
+  other points to settle before paying are in [design-log.md §17](design-log.md).
 - Cheap for a few boards. The DDP shipping option ("duties paid") should mean the 21 % Dutch
   VAT is charged at checkout rather than on delivery; check that the cart shows it.
 - **Alternative considered: Aisler** (Dutch company, boards made in Germany, free shipping).

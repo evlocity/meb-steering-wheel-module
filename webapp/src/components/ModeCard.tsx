@@ -135,6 +135,7 @@ export function ModeCard() {
   const [danger, setDanger] = useState(false);
   const current = MODES.find((m) => m.id === s.mode);
   const canSwitch = !!s.link && !!s.mode && !s.restarting;
+  const toMode = s.restarting && 'mode' in s.restarting ? s.restarting.mode : null;
 
   const pick = (m: Mode) => {
     if (m === s.mode) return;
@@ -159,7 +160,7 @@ export function ModeCard() {
       }
     >
       <Heading size="2xl" lineHeight="short">
-        {s.restarting ? t.modeCard.switching(t.modes[s.restarting].title) : (current?.title ?? '–')}
+        {toMode ? t.modeCard.switching(t.modes[toMode].title) : (current?.title ?? '–')}
       </Heading>
       <SimpleGrid columns={{ base: 1, sm: 3 }} gap="2" mt="4">
         {MODES.map((m) => {
@@ -208,7 +209,7 @@ export function ModeCard() {
                 <Button
                   colorPalette="blue"
                   onClick={() => {
-                    if (confirm) void s.send('mode ' + confirm);
+                    if (target) void s.send('mode ' + target.id);
                     setConfirmOpen(false);
                   }}
                 >

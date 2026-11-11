@@ -33,6 +33,7 @@ static const uint8_t ids[] = {LIGHT_ID};
 static const uint8_t car_steps[] = {100, 50, 11, 0};
 
 static volatile uint8_t car_level = LIGHT_MAX;  // last valid byte 0 from the car; full until then
+static int carsim_last = -1;                     // last brightness carsim reported
 
 static uint8_t __not_in_flash_func(wheel_level)(uint8_t car) {
     if (s.mode == FIXED) return s.level;
@@ -60,13 +61,12 @@ static void observe(const lin_frame_t *f) {
 }
 
 static int carsim(uint8_t id, uint8_t *data) {
-    static int last = -1;
     (void)id;
     uint8_t b = carlevel;
     if (b == STEPS) b = car_steps[time_us_32() / (STEP_MS * 1000u) % count_of(car_steps)];
-    if (b != last) {
+    if (b != carsim_last) {
         printf("backlight: car brightness %u\n", b);
-        last = b;
+        carsim_last = b;
     }
     if (carframe == FRAME_MQB) return mqb_frame(wheel_level(b), data);
     data[0] = b;
@@ -74,6 +74,11 @@ static int carsim(uint8_t id, uint8_t *data) {
     data[2] = b;
     data[3] = 0x3F;
     return LIGHT_LEN;
+}
+
+static void load(void) {
+    car_level = LIGHT_MAX;
+    carsim_last = -1;
 }
 
 static void print(void) {
@@ -141,4 +146,5 @@ const module_t backlight_module = {
     .observe = observe,
     .print = print,
     .set = set,
+    .load = load,
 };

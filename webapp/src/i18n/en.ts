@@ -54,6 +54,25 @@ export const en = {
     cancel: 'Cancel',
   },
 
+  settings: {
+    title: 'Adapter settings',
+    save: 'Save settings',
+    restarting: 'Restarting…',
+  },
+
+  cpu: {
+    title: 'Processor speed',
+    option: (mhz: number) => `${mhz} MHz`,
+    hint: 'Recommended to set to 48 MHz. Running at full speed can cause the 5 V regulator to become too hot.',
+    descriptions: {
+      48: 'The processor draws less power, so the 5 V regulator on the board runs cooler. Fast enough for everything the adapter does.',
+      125: 'The processor draws more power at full speed and can cause the 5 V regulator to become too hot or overheat. Proceed with caution.',
+    } as Record<number, string>,
+    confirmTitle: (mhz: number) => `Run the processor at ${mhz} MHz?`,
+    confirmButton: (mhz: number) => `Switch to ${mhz} MHz`,
+    notSupported: "This firmware version can't change the processor speed. Update the firmware to get this option.",
+  },
+
   carsimDanger: {
     title: 'Danger: do not use car sim when already installed in the car',
     lead: 'Car sim is not allowed while the board is installed in the car, and must not be left on when the board goes into the car.',

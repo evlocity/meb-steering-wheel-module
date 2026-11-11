@@ -5,6 +5,7 @@
 #include "carsim.h"
 #include "config.h"
 #include "console.h"
+#include "hardware/clocks.h"
 #include "hardware/gpio.h"
 #include "hardware/watchdog.h"
 #include "module.h"
@@ -19,6 +20,8 @@
 
 operation_mode_t g_mode;
 const char *const mode_names[MODE_COUNT] = {"normal", "passive", "carsim"};
+cpu_speed_t g_cpu;
+const uint8_t cpu_mhz[CPU_COUNT] = {48, 125};
 
 static void init_pins(void) {
     const uint outs[] = {PIN_CAR_TX, PIN_WHL_TX, PIN_CAR_SLP, PIN_WHL_SLP, PIN_BYPASS};
@@ -66,14 +69,24 @@ static void restart(bool carsim) {
     for (;;) tight_loop_contents();
 }
 
-void system_switch_mode(operation_mode_t mode) {
-    printf(mode == MODE_CARSIM ? "mode: %s until power-off, restarting\n" : "mode: %s saved, restarting\n",
-           mode_names[mode]);
+static void save_and_restart(operation_mode_t mode) {
     bus_stop();
     release_bus();
     settings_save(mode);  // module settings; the stored mode stays as it is for car sim
     sleep_ms(20);         // let USB send the line
     restart(mode == MODE_CARSIM);
+}
+
+void system_switch_mode(operation_mode_t mode) {
+    printf(mode == MODE_CARSIM ? "mode: %s until power-off, restarting\n" : "mode: %s saved, restarting\n",
+           mode_names[mode]);
+    save_and_restart(mode);
+}
+
+void system_switch_cpu(cpu_speed_t cpu) {
+    printf("cpu: %u MHz saved, restarting\n", cpu_mhz[cpu]);
+    g_cpu = cpu;
+    save_and_restart(g_mode);
 }
 
 static void go_to_sleep(void) {
@@ -100,11 +113,14 @@ static void go_to_sleep(void) {
 
 int main(void) {
     settings_load();
+    // Before the UARTs and USB start. The SDK starts at 125 MHz; 48 MHz comes from the USB
+    // PLL, so the system PLL goes off. Every delay here uses the timer, not the clock speed.
+    if (g_cpu == CPU_48MHZ) set_sys_clock_48mhz();
     if (watchdog_hw->scratch[0] == CARSIM_MAGIC) g_mode = MODE_CARSIM;
     watchdog_hw->scratch[0] = 0;
     init_pins();
     bus_init();
-    bus_update_owners();
+    modules_sync();
     stdio_init_all();
     watchdog_enable(WATCHDOG_MS, true);
 

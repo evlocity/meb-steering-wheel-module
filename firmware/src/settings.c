@@ -14,8 +14,13 @@
 #define SETTINGS_MAGIC  0x414E494Cu  // "LINA"
 #define SETTINGS_FORMAT 1
 #define SETTINGS_MAX    1024
+// Record with the board-wide settings: one byte, the processor speed in MHz. No module may
+// use this key. Firmware from before this record skips it as an unknown module.
+#define SYSTEM_KEY      0xF0
+#define SYSTEM_VERSION  1
 
-// Header, then one record per module: key, version, on, size, settings bytes.
+// Header, then the system record and one record per module: key, version, on, size,
+// settings bytes.
 typedef struct {
     uint32_t magic;
     uint8_t format;
@@ -48,6 +53,7 @@ void settings_defaults(void) {
 void settings_load(void) {
     settings_defaults();
     g_mode = saved_mode = MODE_NORMAL;
+    g_cpu = CPU_48MHZ;
 
     const uint8_t *flash = (const uint8_t *)(XIP_BASE + SETTINGS_OFFSET);
     header_t h;
@@ -59,6 +65,11 @@ void settings_load(void) {
     if (h.mode < MODE_COUNT && h.mode != MODE_CARSIM) g_mode = saved_mode = (operation_mode_t)h.mode;
     while (end - rec >= 4 && end - rec >= 4 + rec[3]) {
         uint8_t key = rec[0], version = rec[1], on = rec[2], size = rec[3];
+        if (key == SYSTEM_KEY && version == SYSTEM_VERSION && size == 1) {
+            for (int c = 0; c < CPU_COUNT; c++) {
+                if (rec[4] == cpu_mhz[c]) g_cpu = (cpu_speed_t)c;
+            }
+        }
         for (unsigned i = 0; i < module_count; i++) {
             const module_t *m = modules[i];
             if (m->key != key || m->version != version || m->settings_size != size) continue;
@@ -73,6 +84,11 @@ bool settings_save(operation_mode_t mode) {
     if (mode == MODE_CARSIM) mode = saved_mode;
     memset(buf, 0xFF, sizeof buf);
     unsigned len = sizeof(header_t);
+    buf[len++] = SYSTEM_KEY;
+    buf[len++] = SYSTEM_VERSION;
+    buf[len++] = 0;  // on/off: unused
+    buf[len++] = 1;
+    buf[len++] = cpu_mhz[g_cpu];
     for (unsigned i = 0; i < module_count; i++) {
         const module_t *m = modules[i];
         if (len + 4 + m->settings_size > SETTINGS_MAX) return false;
@@ -107,9 +123,11 @@ bool settings_save(operation_mode_t mode) {
 }
 
 void settings_revert(void) {
-    operation_mode_t mode = g_mode;  // fixed for this run
+    operation_mode_t mode = g_mode;  // mode and speed are fixed for this run
+    cpu_speed_t cpu = g_cpu;
     settings_load();
     g_mode = mode;
+    g_cpu = cpu;
     unsaved = false;
 }
 

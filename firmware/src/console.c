@@ -5,6 +5,7 @@
 
 #include "bus.h"
 #include "carsim.h"
+#include "hardware/clocks.h"
 #include "module.h"
 #include "pico/stdio_usb.h"
 #include "pico/stdlib.h"
@@ -21,6 +22,8 @@ static void print_mode(void) {
     printf("\n");
 }
 
+static void print_cpu(void) { printf("cpu: %u MHz\n", (unsigned)(clock_get_hz(clk_sys) / 1000000)); }
+
 static void print_module(const module_t *m) {
     printf("%s: %s", m->name, module_on[module_index(m)] ? "on" : "off");
     if (m->print) m->print();
@@ -30,20 +33,51 @@ static void print_module(const module_t *m) {
 static void print_status(void) {
     printf("firmware: %s\n", firmware_id);
     print_mode();
+    print_cpu();
     for (unsigned i = 0; i < module_count; i++) print_module(modules[i]);
     printf("settings: %s\n", settings_unsaved() ? "not saved" : "saved");
 }
 
+// Every frame ID the module touches: the ones it rewrites and the ones it sends in carsim.
+static void format_ids(const module_t *m, char *out, size_t size) {
+    size_t len = 0;
+    out[0] = '\0';
+    for (int pass = 0; pass < 2; pass++) {
+        const uint8_t *ids = pass ? m->carsim_ids : m->rewrite_ids;
+        unsigned count = pass ? m->carsim_count : m->rewrite_count;
+        for (unsigned k = 0; k < count; k++) {
+            bool dup = false;
+            for (unsigned j = 0; pass && j < m->rewrite_count; j++) dup |= m->rewrite_ids[j] == ids[k];
+            if (!dup && len + 6 < size) len += snprintf(out + len, size - len, "%s0x%02X", len ? "," : "", ids[k]);
+        }
+    }
+    if (!len) snprintf(out, size, "-");
+}
+
+static void print_modules(void) {
+    unsigned loaded = 0;
+    for (unsigned i = 0; i < module_count; i++) loaded += module_on[i];
+    printf("modules: %u of %u loaded\n", loaded, module_count);
+    for (unsigned i = 0; i < module_count; i++) {
+        char ids[32];
+        format_ids(modules[i], ids, sizeof ids);
+        printf("  %-10s %-4s %-12s %s\n", modules[i]->name, module_on[i] ? "on" : "off", ids, modules[i]->summary);
+    }
+}
+
 static void print_help(void) {
     printf("commands:\n"
-           "  status                       firmware build, mode, modules, settings saved or not\n"
+           "  status                       firmware build, mode, speed, modules, settings saved or not\n"
+           "  modules                      every module: on (loaded) or off, the frames it touches\n"
            "  mode normal|passive|carsim   operation mode; saves the settings and restarts\n"
            "                               (carsim is never saved: it lasts until power-off)\n"
+           "  cpu 48|125                   processor speed in MHz; saves the settings and restarts\n"
+           "                               (48 keeps the 5 V regulator cooler)\n"
            "  save                         keep the current settings in flash\n"
            "  revert                       undo unsaved changes (back to the settings in flash)\n"
            "  defaults                     every module back to its defaults\n"
            "  <module>                     its settings and what they do\n"
-           "  <module> on|off              switch a module on or off\n"
+           "  <module> on|off              load or unload a module (off: it does nothing)\n"
            "  <module> defaults            its settings back to the defaults (on/off stays)\n"
            "  <module> <setting> <value>   change a setting (live; save keeps it)\n"
            "modules:\n");
@@ -73,9 +107,12 @@ static void module_command(const module_t *m, const char *key, const char *value
     }
     if (!value && (strcmp(key, "on") == 0 || strcmp(key, "off") == 0)) {
         module_on[i] = strcmp(key, "on") == 0;
-        bus_update_owners();
+        modules_sync();
     } else if (!value && strcmp(key, "defaults") == 0) {
         memcpy(m->settings, m->defaults, m->settings_size);  // settings only; on/off stays
+    } else if (value && !module_on[i]) {
+        printf("error: %s: off (not loaded), switch it on first\n", m->name);
+        return;
     } else {
         const char *err = value && m->set ? m->set(key, value) : "expected: on, off, defaults or <setting> <value>";
         if (err) {
@@ -85,6 +122,22 @@ static void module_command(const module_t *m, const char *key, const char *value
     }
     if (!value || !carsim_setting(m, key)) settings_changed();
     print_module(m);
+}
+
+static void cpu_command(const char *value) {
+    if (!value) {
+        print_cpu();
+        return;
+    }
+    for (int c = 0; c < CPU_COUNT; c++) {
+        char mhz[4];
+        snprintf(mhz, sizeof mhz, "%u", cpu_mhz[c]);
+        if (strcmp(value, mhz) != 0) continue;
+        if (c == (int)g_cpu) printf("cpu: already %u MHz\n", cpu_mhz[c]);
+        else system_switch_cpu((cpu_speed_t)c);
+        return;
+    }
+    printf("error: cpu is 48 or 125 (MHz)\n");
 }
 
 static void run_command(char *line) {
@@ -104,13 +157,15 @@ static void run_command(char *line) {
     } else if (strcmp(word[0], "save") == 0) {
         bool ok = settings_save(g_mode);
         printf("settings: %s\n", ok ? "saved" : "save failed");
+    } else if (strcmp(word[0], "modules") == 0 && n == 1) {
+        print_modules();
     } else if (strcmp(word[0], "revert") == 0) {
         settings_revert();
-        bus_update_owners();
+        modules_sync();
         print_status();
     } else if (strcmp(word[0], "defaults") == 0) {
         settings_defaults();
-        bus_update_owners();
+        modules_sync();
         settings_changed();
         print_status();
     } else if (strcmp(word[0], "mode") == 0 && n == 2) {
@@ -121,6 +176,8 @@ static void run_command(char *line) {
             return;
         }
         printf("error: mode is normal, passive or carsim\n");
+    } else if (strcmp(word[0], "cpu") == 0 && n <= 2) {
+        cpu_command(word[1]);
     } else if (module_find(word[0])) {
         module_command(module_find(word[0]), word[1], word[2]);
     } else {

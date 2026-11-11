@@ -63,6 +63,9 @@ export const OPERATION_MODES: readonly Mode[] = ['normal', 'passive', 'carsim'];
 
 export const MODES: { id: Mode; title: string; description: string }[] = OPERATION_MODES.map((id) => ({ id, ...t.modes[id] }));
 
+/** Processor speeds in MHz the firmware's `cpu` command takes. */
+export const CPU_SPEEDS: readonly number[] = [48, 125];
+
 export function lightFormat(d: readonly number[]): string {
   if (d.length < 4) return '';
   if (d[1] === 0xf9) return t.backlight.mqbFormat(hexs(d));

@@ -102,12 +102,15 @@ type Pending =
   | { kind: 'save' | 'defaults' | 'revert' }
   | { kind: 'on' | 'off' | 'module-defaults'; module: string };
 
-const NOT_MODULES = new Set(['firmware', 'mode', 'settings', 'carsim', 'error', 'sleep', 'commands', 'modules']);
+const NOT_MODULES = new Set(['firmware', 'mode', 'cpu', 'settings', 'carsim', 'error', 'sleep', 'commands', 'modules']);
+
+/** A restart the board announced: into another operation mode, or at another processor speed (MHz). */
+export type Restart = { mode: Mode } | { cpu: number };
 
 class ConsoleStore {
   link: Link | null = null;
   want = false; // stay connected: reopen the board when it comes back
-  restarting: Mode | null = null;
+  restarting: Restart | null = null;
   updating = false; // the board was sent into its USB bootloader for a firmware update
   connectedAt = 0;
   notice: Notice | null = null;
@@ -115,6 +118,7 @@ class ConsoleStore {
   build: number | null = null; // firmware build the board reports; null before build numbers
   mode: Mode | null = null;
   carsimState: string | null = null;
+  cpu: number | null = null; // processor speed in MHz; null on firmware from before the `cpu` command
   modules = new Map<string, ModuleInfo>();
   /** The modules seen last time, so the list stays visible while no board is connected. */
   cachedModules: ModuleInfo[] = loadCachedModules();
@@ -146,7 +150,7 @@ class ConsoleStore {
   private toastListeners = new Set<(t: ToastMsg) => void>();
   private pending: Pending | null = null;
   private pendingLog: LogEntry[] = [];
-  private helpSection: 'commands' | 'modules' | null = null;
+  private helpSection: 'commands' | 'modules' | 'loaded' | null = null;
   private lastModuleLine: string | null = null;
   private lastHelpKey: { module: string; key: string } | null = null;
   private introSent = false;
@@ -298,6 +302,7 @@ class ConsoleStore {
     this.build = null;
     this.mode = null;
     this.carsimState = null;
+    this.cpu = null;
     this.modules = new Map();
     this.settingsSaved = null;
     this.carBrightness = null;
@@ -383,8 +388,13 @@ class ConsoleStore {
       this.build = Number(m[1]);
       return '';
     } else if ((m = line.match(/^mode: (\w+) (?:saved|until power-off), restarting/))) {
-      this.restarting = m[1] as Mode;
+      this.restarting = { mode: m[1] as Mode };
       this.setNotice({ status: 'info', text: t.notices.restarting });
+    } else if ((m = line.match(/^cpu: (\d+) MHz saved, restarting/))) {
+      this.restarting = { cpu: Number(m[1]) };
+      this.setNotice({ status: 'info', text: t.notices.restarting });
+    } else if ((m = line.match(/^cpu: (?:already )?(\d+) MHz$/))) {
+      this.cpu = Number(m[1]);
     } else if ((m = line.match(/^mode: already (\w+)/))) {
       this.mode = m[1] as Mode;
     } else if ((m = line.match(/^mode: (\w+)(?: \((.*)\))?$/)) && OPERATION_MODES.includes(m[1] as Mode)) {
@@ -453,6 +463,9 @@ class ConsoleStore {
     } else if (line === 'modules:') {
       this.helpSection = 'modules';
       return '';
+    } else if (/^modules: \d+ of \d+ loaded$/.test(line)) {
+      this.helpSection = 'loaded'; // the `modules` command's list follows
+      return '';
     } else if ((m = line.match(/^sleep: (.*)/))) {
       this.asleep = m[1];
     } else if ((m = line.match(/^! dropped (\d+)/))) {
@@ -481,6 +494,11 @@ class ConsoleStore {
   private onIndented(line: string) {
     let m: RegExpMatchArray | null;
     if (this.helpSection === 'commands') return;
+    if (this.helpSection === 'loaded') {
+      // "  <name> on|off <frame IDs> <summary>"
+      if ((m = line.match(/^ {2}(\S+)\s+(on|off)\s/)) && this.modules.has(m[1])) this.modules.get(m[1])!.on = m[2] === 'on';
+      return;
+    }
     this.cacheModules();
     if (this.helpSection === 'modules') {
       if ((m = line.match(/^ {2}(\S+)\s+(.+)$/)) && this.modules.has(m[1])) this.modules.get(m[1])!.summary = m[2];

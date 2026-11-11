@@ -80,7 +80,8 @@ void carsim_tick(void) {
     if ((int32_t)(now - next_slot) < 0) return;
     next_slot = now + CARSIM_SLOT_MS * 1000u;
 
-    if (slot >= sched_len) {
+    // A module switched off mid-cycle drops out at once, not at the end of the cycle.
+    if (slot >= sched_len || (sched[slot].m && !module_on[module_index(sched[slot].m)])) {
         build_schedule();
         slot = 0;
     }

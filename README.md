@@ -146,8 +146,8 @@ rewrite one frame.
 
 ### 2.1 Bridging: bit-level, not frame-level
 
-Core 1 runs a tight loop from RAM (~100 ns per iteration, a LIN bit at 19.2 kbit/s
-is 52 µs):
+Core 1 runs a tight loop from RAM (~100 ns per iteration at 125 MHz, about 260 ns at
+the default 48 MHz, see "Processor speed" in §4; a LIN bit at 19.2 kbit/s is 52 µs):
 
 * **IDLE**: both TXD high. The first side whose RXD goes dominant wins the
   direction (car→wheel or wheel→car), and its level is copied to the other side's
@@ -370,11 +370,11 @@ Swapping the original harness back restores stock.
 |---|---|
 | [`src/config.h`](firmware/src/config.h) | Pins, baud rate, bus timings, carsim schedule. |
 | [`src/lin.h`](firmware/src/lin.h) | PID parity, classic/enhanced checksum, frame type. |
-| [`src/main.c`](firmware/src/main.c) | Start-up, operation mode, sleep, watchdog. |
+| [`src/main.c`](firmware/src/main.c) | Start-up, operation mode, processor speed, sleep, watchdog. |
 | [`src/bridge.c`](firmware/src/bridge.c) | Core 1: bit-level repeater (normal), wheel-side driver (carsim). |
 | [`src/bus.c`](firmware/src/bus.c) | Car-side frame decoder (UART0 IRQ), module hooks, frame rewrite, log. |
 | [`src/carsim.c`](firmware/src/carsim.c) | Operation mode carsim: master schedule and the guard. |
-| [`src/settings.c`](firmware/src/settings.c) | Operation mode and module settings in flash. |
+| [`src/settings.c`](firmware/src/settings.c) | Operation mode, processor speed and module settings in flash. |
 | [`src/console.c`](firmware/src/console.c) | USB commands and status. |
 | [`src/module.h`](firmware/src/module.h), [`src/modules.c`](firmware/src/modules.c) | Module interface and the list of modules. |
 | [`src/modules/backlight.c`](firmware/src/modules/backlight.c) | Backlight module: the `0x0D` rewrite. |
@@ -423,10 +423,23 @@ The **operation mode** sets what the board as a whole does on the bus:
 | `passive` | Bypass closed, transmits nothing. Modules only observe; every frame is logged. |
 | `carsim` | Bench only: the board plays the car on J2, see "Carsim (bench)" below. Never saved: it lasts until power-off. |
 
+**Processor speed.** The RP2040 runs at **48 MHz** by default, or at 125 MHz (the Pico
+SDK's own speed) with `cpu 125`. At 48 MHz it draws less current, so the 5 V regulator
+U4 has roughly 40 % less heat to get rid of (an estimate, see
+[`docs/design-log.md`](docs/design-log.md) §17 and §18). The adapter works the same at
+either speed: every delay comes from the microsecond timer, not from the clock, and the
+bridge loop stays far below a bit time. Like the operation mode, the speed is fixed for a
+run: changing it saves the settings and restarts the board.
+
 Each feature is a **module** that can be switched on and off and has its own settings.
 What a module does depends on the operation mode: in `normal` it replaces the frames it owns
 on the wheel side, in `passive` it only watches, and in `carsim` it sends its frames the
-way the car would. There is one module so far:
+way the car would.
+
+A module that is **off is unloaded** and does nothing: none of its code runs (no rewrite, no
+watching, no carsim frames), its frames pass through unchanged, carsim drops its frames at
+once, and its settings can't be changed until it is on again. Switching it on loads it
+fresh, without whatever it had seen before it was switched off. There is one module so far:
 
 **`backlight`** (on by default): the button backlight, frame `0x0D`.
 
@@ -445,12 +458,14 @@ Commands, in the same USB terminal:
 
 | Command | |
 |---|---|
-| `status` | Firmware build, operation mode, every module with its settings, and whether they're saved. Also printed whenever a terminal connects. |
+| `status` | Firmware build, operation mode, processor speed, every module with its settings, and whether they're saved. Also printed whenever a terminal connects. |
 | `help` | All commands and modules. |
+| `modules` | Every module: on (loaded) or off, the frame IDs it touches, and what it does. |
 | `mode normal\|passive\|carsim` | Saves everything and restarts in that operation mode (`mode: … saved, restarting`). `carsim` saves the module settings but not the mode (`mode: carsim until power-off, restarting`). |
+| `cpu 48\|125` | Processor speed in MHz. Saves everything and restarts at that speed (`cpu: 48 MHz saved, restarting`), in the same operation mode. `cpu` alone prints the current speed. |
 | `backlight` | The module's settings and what they do. |
-| `backlight on\|off` | Switch the module on or off. |
-| `backlight min 10` | Change a setting. |
+| `backlight on\|off` | Load or unload the module. |
+| `backlight min 10` | Change a setting (only while the module is on). |
 | `backlight defaults` | That module's settings back to its defaults; on/off stays. |
 | `save` | Keep the current settings in flash. No restart. |
 | `revert` | Undo unsaved changes: every module back to the settings in flash. |
@@ -461,14 +476,16 @@ only stick after `save`. A save pauses the car-side receiver for about 50 ms (th
 erase), so a frame that passes then goes to the wheel unchanged. Example status:
 
 ```
-firmware: lin_light_bridge build 1
+firmware: lin_light_bridge build 3
 mode: normal
+cpu: 48 MHz
 backlight: on mode=follow min=0 level=100 carlevel=steps carframe=mqb
 settings: saved
 ```
 
 Settings live in the last 4 KB of the module's flash, so they survive power cycles and
-firmware updates (a UF2 only rewrites the blocks it contains). Each module has its own
+firmware updates (a UF2 only rewrites the blocks it contains). The processor speed has a
+record of its own there (firmware before build 3 skips it), and each module has its own
 record with a version number. If a firmware update changes a module's settings, that
 module starts from its defaults. Commands also work with USB power only (no 12 V): the
 board then sits in its sleep wait, which still takes commands. Carsim is never stored:
@@ -479,7 +496,17 @@ To add a module: write `src/modules/<name>.c` with a `module_t` (see
 [`module.h`](firmware/src/module.h)), give it an unused `key`, and list it in
 [`modules.c`](firmware/src/modules.c) and `CMakeLists.txt`. A module only touches the
 frame IDs it lists. Its `rewrite` hook runs in the UART interrupt right after the PID,
-so it has to be `__not_in_flash_func` and quick.
+so it has to be `__not_in_flash_func` and quick. Give it a `load` hook if it keeps state
+(like the last brightness seen): it runs every time the module is switched on. After
+changing `module_on[]`, call `modules_sync()`; it runs the `load` hooks and hands the
+frames to the modules that are on.
+
+Example `modules` output:
+
+```
+modules: 1 of 1 loaded
+  backlight  on   0x0D         MQB format
+```
 
 ### Console app
 
@@ -511,6 +538,9 @@ page shows:
   board in the car, both "not installed in the car" and "will switch back before
   installing" have to be ticked, and the switch stays blocked while frames show another
   LIN master is active on the bus;
+* **Adapter settings** below it: **Processor speed** is a 48/125 MHz dropdown with a
+  **Save settings** button that restarts the board (125 MHz asks first). On firmware before
+  build 3 it is greyed out with a note to update;
 * every module as its own card with an **Active**/**Inactive** switch (green when on,
   red when off) and a reload button, and
   its settings, with controls built from the
@@ -536,7 +566,7 @@ newer than, the same as or older than the board's (shown in the header badge), a
 the update it warns if the board comes back with a different build. The saved mode and
 module settings survive the update; unsaved changes don't.
 
-After a mode change or an update, the page waits for the board and reconnects. If the
+After a mode or speed change or an update, the page waits for the board and reconnects. If the
 browser doesn't reconnect by itself, click **Reconnect**. **Demo** runs a simulated
 board, so the page can be tried without hardware; firmware updates need a real board.
 Close other serial terminals first:
