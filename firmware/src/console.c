@@ -10,6 +10,11 @@
 #include "pico/stdlib.h"
 #include "settings.h"
 
+#define STR_(x) #x
+#define STR(x) STR_(x)
+// The web console looks for this string in a .uf2 to tell which build the file is.
+static const char firmware_id[] = "lin_light_bridge build " STR(FW_BUILD);
+
 static void print_mode(void) {
     printf("mode: %s", mode_names[g_mode]);
     if (g_mode == MODE_CARSIM) printf(" (%s)", carsim_state());
@@ -23,6 +28,7 @@ static void print_module(const module_t *m) {
 }
 
 static void print_status(void) {
+    printf("firmware: %s\n", firmware_id);
     print_mode();
     for (unsigned i = 0; i < module_count; i++) print_module(modules[i]);
     printf("settings: %s\n", settings_unsaved() ? "not saved" : "saved");
@@ -30,7 +36,7 @@ static void print_status(void) {
 
 static void print_help(void) {
     printf("commands:\n"
-           "  status                       mode, modules, settings saved or not\n"
+           "  status                       firmware build, mode, modules, settings saved or not\n"
            "  mode normal|passive|carsim   operation mode; saves the settings and restarts\n"
            "                               (carsim is never saved: it lasts until power-off)\n"
            "  save                         keep the current settings in flash\n"

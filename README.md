@@ -36,7 +36,7 @@ More documentation:
 | **LIN master is the gateway J533 (ICAS1)**, LIN2 T40a/33, 1 kΩ master pull-up. J527 / clock spring is a straight pass-through (0.5 Ω T12n/2 ↔ T17y/6). | Vol-4er p11, waldo22 p11 |
 | J453 NAD = `0x0A`, J1158 (hands-on detection) NAD = `0x30` on the same bus. In `capture2.txt`, NAD `0x30` identifies itself as `HOD1ZONE`. | Vol-4er p11 |
 | J1158 gets LIN and KL30 from J453's 3-pin `GND, LIN, KL30` connector (T3br on ID.4), so it sits behind the button module. | Vol-4er p5 |
-| Frame `0x0D` = light/keep-alive (master → buttons). Buttons `0x0E` (PID `0x8E`) and `0x0F` (PID `0xCF`) = button presses (buttons → master). `0x3A` heated wheel. `0x3C` shuts the bus down. | waldo22 p8/p10, Valor p7, JohnnyForElectric p7 |
+| Frame `0x0D` = light/keep-alive (master → buttons). Buttons `0x0E` (PID `0x8E`) and `0x0F` (PID `0xCF`) = button presses (buttons → master). `0x11` = J1158 hands-on sensor. `0x3A` heated wheel. `0x3C` shuts the bus down. Full list under "Frame reference" below. | waldo22 p8/p10, Valor p7, JohnnyForElectric p7 |
 | Both MQB adapter projects run the wheel LIN at **19200 baud** and send `0x0D` as 4 bytes. | adamforbes92 / v-ivanyshyn code (p7, p10) |
 | **What the ID sends in `0x0D`:** `0B 7F 0B 3F`, `00 7E 00 3F`, `64 7F 64 3F`, `64 7F E4 3F` (bench: `7E 1E 7E 3F`). | waldo22 p8/p10, JohnnyForElectric p7 |
 | **What the MQB buttons need:** `XX F9 FF 3F` with `XX` = brightness `0x00…0x64` (confirmed on a bench). Adapters for PQ cars use `XX F9 FF FF`. | Thijs Hof p11, adamforbes92 / v-ivanyshyn projects (p7) |
@@ -70,6 +70,47 @@ instead. Bring-up step 3 settles it.
 
 Checksums in the captures are LIN 2.x **enhanced** (PID included), e.g.
 `0D | 0B 7F 0B 3F | 1E`: `~(0x0D+0x0B+0x7F+0x0B+0x3F) = 0x1E`.
+
+### Frame reference
+
+From `capture2.txt` plus two PEAK PLIN traces by JohnnyForElectric (p7), saved in
+[`captures/`](captures/README.md). One is the steering wheel LIN on a bench, with the
+buttons wired straight to J533 and no J1158, and has timestamps. The other is the LIN
+with the light switch (a different bus, where the same IDs mean other things).
+
+The master sends one header every 10 ms (5 ms after the 2-byte `0x3A`), in a 13-slot
+cycle of 120 ms: `0E 0F 3A 13 0E 0F 11 0E 0F 0D 0E 0F 11`. In the car, `0x3C`/`0x3D`
+diagnostics take extra slots.
+
+| ID | Sender | Bytes | Every | Content |
+|---|---|---|---|---|
+| `0x0D` | J533 | 4 | 120 ms | Backlight, see above. Bench: `7F 1E 7F 3F`. |
+| `0x0E` | Buttons | 8 | 30 ms | Wheel keys. Byte 0 = `0x80` + counter (low nibble); bit 4 flips about once a second, meaning unknown. Byte 1 = key code, byte 3 = `01` while a key is held, byte 4 = `A0` (bench `90`). |
+| `0x0F` | Buttons | 8 | 30 ms | Cruise keys. Byte 0 = E2E CRC, byte 1 = `0x40` + counter (bench `0x10` + counter), byte 2 = key code (`0x80` = none), byte 3 = `2A`, bit 6 set while TA is pressed. |
+| `0x11` | J1158 | 8 | 60 ms | Hands-on sensor. Byte 0 = E2E CRC, byte 1 = counter, then sensor values (`22 2B 32 …`). No response on the bench, so J1158 sends it, not the buttons. |
+| `0x13` | Buttons | 2 | 120 ms | Status, meaning unknown: `A5 FE`/`A4 FE` in the car, `FF FE`/`FE FE` on the bench. |
+| `0x3A` | ? | 2 | 120 ms | Heated wheel. Byte 0 looks like the wheel temperature (`56`–`5A`; `FE` = none on the bench), byte 1 = `F8` (bench `F6`). The captures don't show which node sends it. |
+| `0x3C`/`0x3D` | J533 / J1158 | 8 | on demand | UDS over LIN to NAD `0x30`: ReadDataByIdentifier `F18C` (serial number), `F17C` (VW production code), `F197` (system name `IEEHOD1ZONE`), answered in multi-frame replies. `3C 00 FF …` = go to sleep. |
+
+Key codes, from the order waldo22 pressed them in `capture2.txt`:
+
+* `0x0E` byte 1: Menu right `02`, Menu left `03`, Up `04`, Down `05`, OK `07`, Vol+ `10`,
+  Vol− `11`, Next `15`, Previous `16`, Voice `19`, View `23`, Heat `25`.
+* `0x0F` byte 2: SET `81`, Cruise + `82`, Cruise − `84`, RES `88`, Distance `B0`.
+* **Travel Assist** sets `0x0E` code `74` and `0x0F` byte 3 bit 6 in the same press. The
+  0/1 button shows nothing on LIN (it's the SIG wire), so `74` is TA.
+
+**E2E protection in `0x0F` and `0x11`:** byte 0 is a CRC-8 (AUTOSAR, polynomial `0x2F`,
+init and final XOR `0xFF`) over bytes 1–7 followed by one secret byte, picked from a
+16-entry table by the counter in byte 1's low nibble:
+
+* `0x0F`: `6A 38 B4 27 22 EF E1 BB F8 80 84 49 C7 9E 1E 2B`
+* `0x11`: `DA 6B 0E B2 78 BD 5A 81 7B D6 41 39 76 B6 D7 35`
+
+The `0x0F` table fits all 75 different payloads in `capture2.txt` (key presses included)
+and the bench trace from another car; the `0x11` table fits all 54 in `capture2.txt`.
+`0x0E` has no CRC, only the counter. The adapter doesn't need this: it only rewrites
+`0x0D`. Faking key frames would.
 
 ### Why the LIN wire must be cut
 
@@ -182,7 +223,7 @@ file so the schematic and the PCB can't drift apart:
 | [`adapter.kicad_sch`](hardware/adapter.kicad_sch) | Schematic, A3. ERC: 0 violations. PDF: [`render/adapter_sch.pdf`](hardware/render/adapter_sch.pdf) |
 | [`adapter.kicad_pcb`](hardware/adapter.kicad_pcb) | 53.3 × 26.4 mm (the bottom edge is level with the module), 1.6 mm, 2 layers, no copper pour: GND is routed as traces like every other net (GND and KL30 0.4 mm, the rest 0.25 mm). All parts and silkscreen are on the top (the board name is on the back too), and most traces. Net names are printed beside the traces: every bottom trace run (GND, VBAT, KL30) on the back silkscreen, and the GND traces on the top; the bottom carries the crossings (11 vias). Routing is generated, then finished by hand in KiCad. No traces run under a part's body on the top (rule areas between the pad rows). Traces run horizontal/vertical/45°, every join and via is snapped (no jogs or slivers), and branches (T-junctions) only occur on nets that connect three or more pins. No traces run between the module's pin rows (rule area): 5 V and GND go around its USB end. The car block (U2, U4) and the wheel block (U3, R1/D4) are about 7 mm apart, with K1 and D1 between them. DRC (all severities, schematic parity, tracks centred on vias): clean |
 | [`fab/`](hardware/fab/) | Gerbers + drill ([`adapter-gerbers.zip`](hardware/fab/adapter-gerbers.zip)), BOM, pick-and-place CSV |
-| [`render/`](hardware/render/) | `top.png`, `bottom.png` board renders |
+| [`render/`](hardware/render/) | `top.png`, `bottom.png`, `iso.png` and `side.png` board renders, with the RP2040-Zero (simplified model from `tools/gen_3d.py`) |
 | [`case/`](hardware/case/) | 3D-printable two-part snap-fit case (OpenSCAD source, STLs, renders), see "Case" below |
 | [`lib/`](hardware/lib/) | Project symbol + footprint for the RP2040-Zero |
 | [`tools/netlist.py`](hardware/tools/netlist.py) | **Source of truth**: parts, pin→net map, schematic + board placement |
@@ -351,7 +392,12 @@ cmake --build firmware/build
 ```
 
 Flash `firmware/build/lin_light_bridge.uf2` by holding BOOT on the RP2040-Zero while
-plugging in USB.
+plugging in USB, or with the console app's **Firmware update** (below).
+
+**Build number:** [`firmware/BUILD_NUMBER`](firmware/BUILD_NUMBER) holds one whole number.
+Raise it by one for every new firmware version; the next build picks it up. The board
+prints it first in `status` (`firmware: lin_light_bridge build 1`), and `picotool info`
+shows it as the program version.
 
 USB serial log (any terminal). There's one line per frame seen on the car side: PID,
 data, checksum. A slave's response shows up here too because it is mirrored onto
@@ -399,7 +445,7 @@ Commands, in the same USB terminal:
 
 | Command | |
 |---|---|
-| `status` | Operation mode, every module with its settings, and whether they're saved. Also printed whenever a terminal connects. |
+| `status` | Firmware build, operation mode, every module with its settings, and whether they're saved. Also printed whenever a terminal connects. |
 | `help` | All commands and modules. |
 | `mode normal\|passive\|carsim` | Saves everything and restarts in that operation mode (`mode: … saved, restarting`). `carsim` saves the module settings but not the mode (`mode: carsim until power-off, restarting`). |
 | `backlight` | The module's settings and what they do. |
@@ -415,6 +461,7 @@ only stick after `save`. A save pauses the car-side receiver for about 50 ms (th
 erase), so a frame that passes then goes to the wheel unchanged. Example status:
 
 ```
+firmware: lin_light_bridge build 1
 mode: normal
 backlight: on mode=follow min=0 level=100 carlevel=steps carframe=mqb
 settings: saved
@@ -474,7 +521,8 @@ page shows:
   are unsaved changes, with **Reset** (undo them) and **Save to flash**;
 * the backlight byte received from the car (or simulated in carsim) and what the wheel receives;
 * the last button pressed, named from `capture2.txt`;
-* frame rates, checksum errors and missing responses per frame ID;
+* frame rates, checksum errors (including the E2E CRC of `0x0F` and `0x11`, see
+  "Frame reference" in §1) and missing responses per frame ID;
 * the log, with a filter, pause and **Export log**, which saves every line with date
   and time as a `.txt` file.
 
@@ -483,8 +531,10 @@ board into its USB bootloader by reopening the port at 1200 baud (the Pico SDK's
 built-in trigger), then saves the file onto the `RPI-RP2` drive that appears. If the
 browser refuses to save onto that drive, drag the `.uf2` onto it in File Explorer
 instead. The page checks the file first: RP2040 image, contains `lin_light_bridge`,
-leaves the settings sector alone. The saved mode and module settings survive the
-update; unsaved changes don't.
+leaves the settings sector alone. It also shows the file's build number and whether it is
+newer than, the same as or older than the board's (shown in the header badge), and after
+the update it warns if the board comes back with a different build. The saved mode and
+module settings survive the update; unsaved changes don't.
 
 After a mode change or an update, the page waits for the board and reconnects. If the
 browser doesn't reconnect by itself, click **Reconnect**. **Demo** runs a simulated

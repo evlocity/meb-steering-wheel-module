@@ -416,6 +416,46 @@ sockets, so it sits only a few mm up; the case is all black, not transparent.
 - Result: 57.5 × 30.6 × 16.55 mm (base 11.45 mm, lid 5.1 mm), 10.1 cm³ (5.8 + 4.3). Both
   fit checks still empty, each STL one solid. Not printed or test-fitted yet.
 
+## 15. 3D renders with the module (11 Nov)
+
+Request: render the board in 3D with the RP2040-Zero on it.
+
+- **Module model:** [`tools/gen_3d.py`](../hardware/tools/gen_3d.py) writes
+  `lib/adapter.3dshapes/RP2040-Zero_on_headers.wrl`. It's a simplified VRML model of the
+  module on its two 1×9 male headers, using the same heights as the case: 2.5 mm spacer,
+  1.0 mm module, pins 2 mm below the board and 2 mm above the module. The USB-C, RP2040,
+  flash, crystal, regulator, buttons and RGB LED are plain boxes placed roughly where they
+  sit on the module.
+- **Footprint:** `gen_fp.py` now adds that model to the RP2040-Zero footprint
+  (`${KIPRJMOD}` path), and U1 on the board got the same model. The footprint description
+  now says male headers instead of female sockets.
+- **Colour:** the board has a physical stackup now (Board Setup → Physical Stackup): blue
+  solder mask on both sides, white silkscreen, lead-free HASL, 1.6 mm FR4. The renders use
+  it (`--use-board-stackup-colors`), and so does KiCad's 3D viewer. It has no effect on the
+  gerbers, because JLCPCB takes the colour from the order form.
+- **Renders:** `build.ps1` now renders at high quality: `top.png`, `bottom.png` and an
+  angled `iso.png`. `render/side.png` (a side view showing the module height) was made
+  once by hand: `kicad-cli pcb render --rotate -90,0,0 --zoom 2.0 --width 1600 --height 420`.
+- Copper, placement and fab files are unchanged.
+
+## 16. Firmware build number (11 Nov)
+
+Request: version the firmware for updates, with an increasing build number per version.
+
+- **Source:** [`firmware/BUILD_NUMBER`](../firmware/BUILD_NUMBER) holds one whole number,
+  raised by hand for every new firmware version. It started at 1. CMake reads it (and
+  re-configures when it changes), passes it as `FW_BUILD` and sets it as the program
+  version (`build 1` in `picotool info`).
+- **Dropped:** counting up on every compile, which would give each local test build its own
+  number, and the git commit count, which gives uncommitted builds the number of the
+  last commit and needs a git checkout.
+- **On the board:** `status` starts with `firmware: lin_light_bridge build 1`. Firmware
+  from before this prints no such line.
+- **Console app:** the header badge shows the build. The firmware dialog reads the build
+  from the `.uf2` (the same string sits in the image) and says whether it is newer than,
+  the same as or older than the board's. It doesn't block the update. After the update it
+  warns if the board comes back with a different build than the file's.
+
 ---
 
 ## Tooling notes

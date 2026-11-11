@@ -11,6 +11,7 @@ export const en = {
     stopWaiting: 'Stop waiting',
     connect: 'Connect',
     reconnect: 'Reconnect',
+    version: (n: number) => `Firmware version: ${n}`,
   },
 
   status: {
@@ -98,7 +99,7 @@ export const en = {
     fromCar: 'Received from car',
     wheelReceives: 'Wheel receives',
     byte0: (hex: string, detail: string) => `byte 0 = 0x${hex} · ${detail}`,
-    rewritten: 'rewritten by the backlight module',
+    rewritten: '(rewritten)',
     simulated: 'simulated car (backlight carlevel)',
     moduleInactive: 'The backlight module is inactive, so frame 0x0D passes unchanged.',
     mqbFormat: (bytes: string) => `MQB format (${bytes})`,
@@ -123,7 +124,7 @@ export const en = {
       0x19: 'Voice',
       0x23: 'View',
       0x25: 'Wheel heating',
-      0x74: '0/1 (probably)',
+      0x74: 'Travel Assist', // sent together with 0x0F byte 3 bit 0x40
     } as Record<number, string>,
     keys0F: {
       0x84: 'Cruise −',
@@ -151,30 +152,52 @@ export const en = {
     title: 'Frames',
     none: 'No frames yet.',
     id: 'ID',
-    what: 'What',
     count: 'Count',
-    every: 'Every',
+    frequency: 'Frequency',
     lastData: 'Last data',
-    check: 'Check',
     ms: (n: number) => `${n} ms`,
     headerOnly: 'header only',
-    bad: (n: number) => `${n} bad`,
-    checks: {
-      ok: 'ok',
-      'bad checksum': 'bad checksum',
-      'bad parity': 'bad parity',
-      'no response': 'no response',
-    },
     names: {
       0x0d: 'Backlight / keep-alive',
       0x0e: 'Buttons: wheel keys',
       0x0f: 'Buttons: cruise / TA',
-      0x11: 'Unknown, 8 bytes',
-      0x13: 'Unknown, 2 bytes',
-      0x3a: 'Heated wheel',
+      0x11: 'Hands-on sensor (J1158)',
+      0x13: 'Buttons: status',
+      0x3a: 'Heated wheel temperature',
       0x3c: 'Diagnostic request',
       0x3d: 'Diagnostic response',
     } as Record<number, string>,
+  },
+
+  // What a frame line in the log means, shown after it in brackets.
+  describe: {
+    press: (key: string) => `PRESS ${key}`,
+    release: (key: string) => `RELEASE ${key}`,
+    held: (key: string) => `${key} held`,
+    noKey: 'no key',
+    brightness: (n: number) => `brightness ${n}`,
+    toWheel: (n: number) => `wheel gets ${n}`,
+    idFormat: 'ID format',
+    mqbFormat: 'MQB format',
+    goToSleep: 'go to sleep',
+    nad: (nad: string) => `NAD 0x${nad}`,
+    read: (did: string, what: string | undefined) => `read ${did}${what ? ` (${what})` : ''}`,
+    service: (sid: string) => `service 0x${sid}`,
+    firstOf: (bytes: number) => `first part of ${bytes} bytes`,
+    part: (n: number) => `part ${n + 1}`,
+    dids: {
+      0xf17c: 'VW production code',
+      0xf187: 'part number',
+      0xf189: 'software version',
+      0xf18c: 'serial number',
+      0xf197: 'system name',
+    } as Record<number, string>,
+    check: {
+      'bad checksum': 'bad checksum',
+      'bad crc': 'bad E2E CRC',
+      'bad parity': 'bad parity',
+      'no response': 'no response',
+    },
   },
 
   log: {
@@ -189,7 +212,7 @@ export const en = {
     export: 'Export log',
     exportHint: 'Every line with date and time, as .txt',
     command: 'Command',
-    commandPlaceholder: 'Command, e.g. status · help · backlight min 10 · save',
+    commandPlaceholder: 'Command (e.g. help)',
     send: 'Send',
     // Lines the app itself adds to the log
     demoConnected: 'demo board connected (simulated)',
@@ -221,7 +244,8 @@ export const en = {
       `Could not open the board: ${why}. Is another program (a serial terminal) still connected to it?`,
     couldNotReopen: (why: string) => `Could not reopen the board: ${why}`,
     restarting: 'Saving settings and restarting board…',
-    firmwareUpdated: (mode: string) => `Firmware updated. The board is back in ${mode} mode.`,
+    firmwareUpdated: (mode: string, build: number | null) =>
+      `Firmware updated${build != null ? ` to version ${build}` : ''}. The board is back in ${mode} mode.`,
   },
 
   toasts: {
@@ -261,8 +285,14 @@ export const en = {
     cantSaveThere: (why: string) => `The browser can't save there: ${why}. Drag the file onto the RPI-RP2 drive instead.`,
     writeFailed: (why: string) => `Writing failed: ${why}. Drag the file onto the RPI-RP2 drive instead.`,
     pickerDescription: 'UF2 firmware',
+    currentVersion: (v: string) => `Current firmware version: ${v}`,
+    versionUnknown: 'unknown',
+    versionNotConnected: 'unknown (connect the board)',
     step4: 'Restarts with the new firmware',
-    back: (mode: string) => `The board is back, in ${mode} mode.`,
+    back: (mode: string, build: number | null) =>
+      `The board is back, in ${mode} mode${build != null ? `, running version ${build}` : ''}.`,
+    backOtherBuild: (got: number | null, want: number) =>
+      `${got != null ? `The board reports version ${got}` : "The board doesn't report a version"}, not version ${want} from the file. The copy may not have finished: try again.`,
     waitingForBoard: 'Waiting for the board to come back…',
     restartsByItself: 'The board restarts itself once the copy is complete, and this page reconnects.',
     done: 'Done',
@@ -273,6 +303,11 @@ export const en = {
     isRp2040: 'RP2040 firmware',
     isThisProject: "This project's firmware (lin_light_bridge)",
     notThisProject: "Not this project's firmware: it doesn't contain the name lin_light_bridge.",
+    build: (n: number) => `Version ${n}`,
+    newerThanBoard: (n: number, board: number) => `Version ${n}, newer than the board's version ${board}`,
+    sameAsBoard: (n: number) => `Version ${n}, the same as on the board`,
+    olderThanBoard: (n: number, board: number) => `Version ${n}, older than the board's version ${board}`,
+    noBuild: 'No version number: firmware from before version numbers',
     overwritesSettings:
       'It overwrites the last flash sector, so the saved settings are lost (the board starts in normal mode with default modules).',
   },

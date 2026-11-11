@@ -36,7 +36,7 @@ export function BacklightCard() {
         <Meter
           label={t.backlight.wheelReceives}
           value={L.wheel}
-          detail={L.wheelFormat + (L.rewritten ? ` · ${t.backlight.rewritten}` : '')}
+          detail={L.wheelFormat + (L.rewritten ? ` ${t.backlight.rewritten}` : '')}
         />
       </Box>
       {light && !light.on && (

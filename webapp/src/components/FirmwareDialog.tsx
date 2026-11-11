@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Alert,
   Box,
@@ -36,7 +36,23 @@ function Step({ n, title, done, children }: { n: number; title: string; done: bo
   );
 }
 
-function FileSummary({ f }: { f: Uf2Info }) {
+function Check({ ok, children }: { ok: boolean; children: ReactNode }) {
+  return (
+    <Flex gap="2" align="center" color={ok ? 'green.700' : 'orange.600'}>
+      {ok ? <CircleCheck size={14} /> : <TriangleAlert size={14} />} {children}
+    </Flex>
+  );
+}
+
+function BuildCheck({ build, board }: { build: number | null; board: number | null }) {
+  if (build == null) return <Check ok={false}>{t.firmware.noBuild}</Check>;
+  if (board == null) return <Check ok>{t.firmware.build(build)}</Check>;
+  if (build > board) return <Check ok>{t.firmware.newerThanBoard(build, board)}</Check>;
+  if (build === board) return <Check ok={false}>{t.firmware.sameAsBoard(build)}</Check>;
+  return <Check ok={false}>{t.firmware.olderThanBoard(build, board)}</Check>;
+}
+
+function FileSummary({ f, boardBuild }: { f: Uf2Info; boardBuild: number | null }) {
   const kb = (f.bytes.length / 1024).toFixed(0);
   return (
     <Box mt="2" p="3" bg="gray.100" borderRadius="md" borderWidth="1px" textStyle="sm">
@@ -67,13 +83,12 @@ function FileSummary({ f }: { f: Uf2Info }) {
             <CircleCheck size={14} /> {t.firmware.isRp2040}
           </Flex>
           {f.isThisProject ? (
-            <Flex gap="2" align="center" color="green.700">
-              <CircleCheck size={14} /> {t.firmware.isThisProject}
-            </Flex>
+            <>
+              <Check ok>{t.firmware.isThisProject}</Check>
+              <BuildCheck build={f.build} board={boardBuild} />
+            </>
           ) : (
-            <Flex gap="2" align="center" color="orange.600">
-              <TriangleAlert size={14} /> {t.firmware.notThisProject}
-            </Flex>
+            <Check ok={false}>{t.firmware.notThisProject}</Check>
           )}
           {f.touchesModeSector && (
             <Flex gap="2" align="center" color="orange.600">
@@ -99,6 +114,14 @@ export function FirmwareDialog({ open, onOpenChange }: { open: boolean; onOpenCh
   const fileOk = !!file && file.errors.length === 0;
   const canSave = typeof window !== 'undefined' && 'showSaveFilePicker' in window;
   const back = writtenAt > 0 && !!s.link && s.connectedAt >= writtenAt && !!s.mode;
+
+  // A finished update is cleared when the dialog opens again, not while it fades out.
+  useEffect(() => {
+    if (open && back) {
+      setPhase('idle');
+      setWrittenAt(0);
+    }
+  }, [open]);
 
   async function chooseFile(f: File | undefined) {
     if (!f) return;
@@ -153,13 +176,7 @@ export function FirmwareDialog({ open, onOpenChange }: { open: boolean; onOpenCh
   return (
     <Dialog.Root
       open={open}
-      onOpenChange={(e) => {
-        if (!e.open && back) {
-          setPhase('idle');
-          setWrittenAt(0);
-        }
-        onOpenChange(e.open);
-      }}
+      onOpenChange={(e) => onOpenChange(e.open)}
       size="lg"
       placement="center"
       scrollBehavior="inside"
@@ -176,6 +193,18 @@ export function FirmwareDialog({ open, onOpenChange }: { open: boolean; onOpenCh
               </Dialog.Title>
             </Dialog.Header>
             <Dialog.Body>
+              <Alert.Root status="info" mb="4">
+                <Alert.Indicator />
+                <Alert.Title>
+                  {t.firmware.currentVersion(
+                    !s.link && !s.updating
+                      ? t.firmware.versionNotConnected
+                      : s.build != null
+                        ? String(s.build)
+                        : t.firmware.versionUnknown,
+                  )}
+                </Alert.Title>
+              </Alert.Root>
               <List.Root ps="5" gap="1" color="fg.muted" textStyle="sm" mb="5">
                 {t.firmware.intro.map((line) => (
                   <List.Item key={line}>{line}</List.Item>
@@ -199,7 +228,7 @@ export function FirmwareDialog({ open, onOpenChange }: { open: boolean; onOpenCh
                   <Text textStyle="xs" color="fg.muted" mt="1.5">
                     <Rich text={t.firmware.buildPath} />
                   </Text>
-                  {file && <FileSummary f={file} />}
+                  {file && <FileSummary f={file} boardBuild={s.link || s.updating ? s.build : null} />}
                 </Step>
 
                 <Step n={2} title={t.firmware.step2} done={inUpdate || back}>
@@ -249,9 +278,17 @@ export function FirmwareDialog({ open, onOpenChange }: { open: boolean; onOpenCh
 
                 <Step n={4} title={t.firmware.step4} done={back}>
                   {back ? (
-                    <Text textStyle="sm" color="green.700">
-                      {t.firmware.back(s.mode ?? '')}
-                    </Text>
+                    <>
+                      <Text textStyle="sm" color="green.700">
+                        {t.firmware.back(s.mode ?? '', s.build)}
+                      </Text>
+                      {file?.build != null && s.build !== file.build && (
+                        <Alert.Root status="warning" mt="2" size="sm">
+                          <Alert.Indicator />
+                          <Alert.Description>{t.firmware.backOtherBuild(s.build, file.build)}</Alert.Description>
+                        </Alert.Root>
+                      )}
+                    </>
                   ) : phase === 'written' ? (
                     <Flex gap="2" align="center" textStyle="sm">
                       <Spinner size="sm" /> {t.firmware.waitingForBoard}

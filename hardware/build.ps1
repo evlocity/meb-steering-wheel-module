@@ -39,6 +39,8 @@ New-Item -ItemType Directory fab/gerbers | Out-Null
 Compress-Archive -Force -Path fab/gerbers/* -DestinationPath fab/adapter-gerbers.zip
 python tools/jlc_export.py
 & $cli sch export pdf -o render/adapter_sch.pdf adapter.kicad_sch
-& $cli pcb render -o render/top.png --side top --width 1600 --height 900 --quality basic adapter.kicad_pcb
-& $cli pcb render -o render/bottom.png --side bottom --width 1600 --height 900 --quality basic adapter.kicad_pcb
+$render = @('--quality', 'high', '--use-board-stackup-colors', 'adapter.kicad_pcb')
+& $cli pcb render -o render/top.png --side top --width 1600 --height 900 @render
+& $cli pcb render -o render/bottom.png --side bottom --width 1600 --height 900 @render
+& $cli pcb render -o render/iso.png --width 1600 --height 1000 --perspective --rotate '-50,0,35' --zoom 1.1 --background opaque @render
 Remove-Item adapter.dsn, adapter.ses, erc.rpt, drc.rpt -ErrorAction SilentlyContinue

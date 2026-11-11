@@ -1,4 +1,4 @@
-import { KEYS_0E, KEYS_0F, KEY_0F_IDLE, hex, hexs, linChecksum, linPid, type Mode } from './lin';
+import { KEYS_0E, KEYS_0F, KEY_0E_TA, KEY_0F_IDLE, e2eCrc, hex, hexs, linChecksum, linPid, type Mode } from './lin';
 import { store, type Link } from './store';
 
 interface LightSettings {
@@ -13,6 +13,7 @@ const LIGHT_DEFAULTS: LightSettings = { on: true, mode: 'follow', min: 0, level:
 // Demo only: the simulated car always sends full brightness (in car sim with carlevel=steps too,
 // where the firmware would step through 100/50/11/0).
 const DEMO_CAR_LEVEL = 100;
+const DEMO_BUILD = 1; // any number: the demo board never gets updated
 const LIGHT_HELP = [
   'mode follow|fixed',
   'min 0-100             follow: min brightness',
@@ -80,13 +81,14 @@ class DemoBoard {
     return `backlight: ${s.on ? 'on' : 'off'} mode=${s.mode} min=${s.min} level=${s.level} carlevel=${s.carlevel} carframe=${s.carframe}`;
   }
   private status() {
+    this.out(`firmware: lin_light_bridge build ${DEMO_BUILD}`);
     this.out(`mode: ${this.mode}` + (this.mode === 'carsim' ? ` (${this.carsimState})` : ''));
     this.out(this.moduleLine());
     this.out(`settings: ${this.unsaved ? 'not saved' : 'saved'}`);
   }
   private help() {
     this.out('commands:');
-    this.out('  status                       mode, modules, settings saved or not');
+    this.out('  status                       firmware build, mode, modules, settings saved or not');
     this.out('  mode normal|passive|carsim   operation mode; saves the settings and restarts');
     this.out('                               (carsim is never saved: it lasts until power-off)');
     this.out('  save                         keep the current settings in flash');
@@ -121,21 +123,34 @@ class DemoBoard {
     this.carsimState = 'listening';
     this.lastCarLevel = -1;
     this.status();
-    const keys0E = Object.keys(KEYS_0E).map(Number).filter((k) => k !== 0x74);
+    const keys0E = Object.keys(KEYS_0E).map(Number).filter((k) => k !== KEY_0E_TA);
     const keys0F = Object.keys(KEYS_0F).map(Number);
-    this.every(3500, () => {
-      const r = Math.random();
-      if (r < 0.65) this.key0E = keys0E[Math.floor(Math.random() * keys0E.length)];
-      else if (r < 0.9) this.key0F = keys0F[Math.floor(Math.random() * keys0F.length)];
-      else this.ta = true;
-      // Mostly short taps; about one press in four is held for 1.5-3 s.
-      const hold = Math.random() < 0.25 ? 1500 + Math.random() * 1500 : 250 + Math.random() * 400;
+    const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
+    const press = (key: { e?: number; f?: number; ta?: boolean }, hold: number) => {
+      if (key.e) this.key0E = key.e;
+      if (key.f) this.key0F = key.f;
+      if (key.ta) this.ta = true;
       this.later(hold, () => {
         this.key0E = 0;
         this.key0F = KEY_0F_IDLE;
         this.ta = false;
       });
-    });
+    };
+    // Like a driver: mostly quiet for 2.5-10 s, then one press, or now and then a few taps of
+    // the same button in a row. Taps last 0.1-0.25 s; one single press in seven is held ~1 s.
+    const next = () => {
+      const r = Math.random();
+      const key = r < 0.65 ? { e: pick(keys0E) } : r < 0.9 ? { f: pick(keys0F) } : { e: KEY_0E_TA, ta: true };
+      const taps = Math.random() < 0.3 ? 2 + Math.floor(Math.random() * 3) : 1;
+      let t = 0;
+      for (let i = 0; i < taps; i++) {
+        const hold = taps === 1 && Math.random() < 0.15 ? 800 + Math.random() * 700 : 100 + Math.random() * 150;
+        this.later(t, () => press(key, hold));
+        t += hold + 300 + Math.random() * 500;
+      }
+      this.later(t + 2500 + Math.random() * 7500, next);
+    };
+    this.later(1500 + Math.random() * 3000, next);
     if (this.mode === 'carsim') this.bootCarsim();
     else this.bootCar();
   }
@@ -145,7 +160,9 @@ class DemoBoard {
     return [0x80 | c, this.key0E, 0x00, this.key0E ? 0x01 : 0x00, 0xa0, 0, 0, 0];
   }
   private buttons0F() {
-    return [Math.floor(Math.random() * 256), 0x40 | (this.cnt & 0x0f), this.key0F, 0x2a | (this.ta ? 0x40 : 0), 0, 0, 0, 0];
+    const d = [0, 0x40 | (this.cnt & 0x0f), this.key0F, 0x2a | (this.ta ? 0x40 : 0), 0, 0, 0, 0];
+    d[0] = e2eCrc(0x0f, d) ?? 0;
+    return d;
   }
 
   private bootCarsim() {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Box, Button, Checkbox, Flex, Input } from '@chakra-ui/react';
 import { Download, Eraser, Pause, Play, Send } from 'lucide-react';
 import { clock, exportText } from '../console/export';
+import { describeFrame } from '../console/lin';
 import type { LogEntry } from '../console/store';
 import { useConsole } from '../useConsole';
 import { Panel } from './Panel';
@@ -16,10 +17,25 @@ interface ViewOpts {
   paused: boolean;
 }
 
+const descriptions = new WeakMap<LogEntry, string | null>();
+
+function describe(e: LogEntry) {
+  if (e.desc) return e.desc;
+  let d = descriptions.get(e);
+  if (d === undefined) descriptions.set(e, (d = e.kind === 'tx' ? null : describeFrame(e.text)));
+  return d;
+}
+
+const atBottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+
+// Descriptions start in this column: the longest frame line (a rewritten 0x0D, 41 characters) plus a gap.
+const DESC_COLUMN = 48;
+const DESC_GAP = 6;
+
 function visible(e: LogEntry, o: ViewOpts) {
   if (o.eventsOnly && e.routine) return false;
   const f = o.filter.trim().toUpperCase();
-  return !f || e.text.toUpperCase().includes(f);
+  return !f || e.text.toUpperCase().includes(f) || !!describe(e)?.toUpperCase().includes(f);
 }
 
 function node(e: LogEntry) {
@@ -31,6 +47,15 @@ function node(e: LogEntry) {
   if (e.kind) s.className = e.kind;
   s.textContent = e.text;
   div.append(t, s);
+  const desc = describe(e);
+  if (desc) {
+    const gap = document.createElement('span');
+    gap.textContent = ' '.repeat(Math.max(DESC_GAP, DESC_COLUMN - e.text.length));
+    const d = document.createElement('span');
+    d.className = 'desc';
+    d.textContent = `(${desc})`;
+    div.append(gap, d);
+  }
   return div;
 }
 
@@ -102,15 +127,20 @@ export function LogCard() {
         const el = box.current;
         const o = optsRef.current;
         if (!el || o.paused) return;
-        const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
         const nodes = batch.filter((e) => visible(e, o)).map(node);
         if (!nodes.length) return;
         el.append(...nodes);
         while (el.childElementCount > VIEW_MAX) el.firstElementChild?.remove();
-        if (o.follow && nearBottom) el.scrollTop = el.scrollHeight;
+        if (o.follow) el.scrollTop = el.scrollHeight;
       }),
     [s],
   );
+
+  // Ticking Follow jumps to the newest line; scrolling up by hand unticks it.
+  useEffect(() => {
+    const el = box.current;
+    if (opts.follow && el) el.scrollTop = el.scrollHeight;
+  }, [opts.follow]);
 
   useEffect(() => {
     if (!opts.paused) rebuild();
@@ -173,6 +203,9 @@ export function LogCard() {
         whiteSpace="pre-wrap"
         wordBreak="break-all"
         aria-live="off"
+        onScroll={(e) => {
+          if (optsRef.current.follow && !atBottom(e.currentTarget)) set({ follow: false });
+        }}
         css={{
           '& .t': { color: 'gray.600', userSelect: 'none' },
           '& .tx': { color: 'blue.600' },
@@ -181,6 +214,7 @@ export function LogCard() {
           '& .light': { color: 'green.700' },
           '& .warn': { color: 'orange.600' },
           '& .bad': { color: 'red.600', fontWeight: 'semibold' },
+          '& .desc': { color: 'gray.600', fontStyle: 'italic', fontWeight: 'normal' },
         }}
       />
       <CommandLine />

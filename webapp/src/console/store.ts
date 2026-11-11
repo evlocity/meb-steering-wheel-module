@@ -2,6 +2,7 @@ import {
   FRAME_NAMES,
   KEYS_0E,
   KEYS_0F,
+  KEY_0E_TA,
   KEY_0F_IDLE,
   OPERATION_MODES,
   hex,
@@ -20,6 +21,7 @@ export interface LogEntry {
   text: string;
   kind: LogKind;
   routine: boolean; // hidden by "Events only"
+  desc?: string; // key PRESS / RELEASE; other descriptions are derived from the text when shown
 }
 
 export interface Link {
@@ -100,7 +102,7 @@ type Pending =
   | { kind: 'save' | 'defaults' | 'revert' }
   | { kind: 'on' | 'off' | 'module-defaults'; module: string };
 
-const NOT_MODULES = new Set(['mode', 'settings', 'carsim', 'error', 'sleep', 'commands', 'modules']);
+const NOT_MODULES = new Set(['firmware', 'mode', 'settings', 'carsim', 'error', 'sleep', 'commands', 'modules']);
 
 class ConsoleStore {
   link: Link | null = null;
@@ -110,6 +112,7 @@ class ConsoleStore {
   connectedAt = 0;
   notice: Notice | null = null;
 
+  build: number | null = null; // firmware build the board reports; null before build numbers
   mode: Mode | null = null;
   carsimState: string | null = null;
   modules = new Map<string, ModuleInfo>();
@@ -292,6 +295,7 @@ class ConsoleStore {
   }
 
   private resetBoard() {
+    this.build = null;
     this.mode = null;
     this.carsimState = null;
     this.modules = new Map();
@@ -333,8 +337,9 @@ class ConsoleStore {
 
   // ---- log -----------------------------------------------------------------
 
-  addLog(text: string, kind: LogKind, routine = false) {
+  addLog(text: string, kind: LogKind, routine = false, desc?: string) {
     const e: LogEntry = { t: Date.now(), text, kind, routine };
+    if (desc) e.desc = desc;
     this.log.push(e);
     if (this.log.length > LOG_KEEP_MAX) {
       const n = this.log.length - LOG_KEEP_MAX;
@@ -358,8 +363,9 @@ class ConsoleStore {
     if (!line.trim()) return;
     let kind: LogKind = 'event';
     let routine = false;
+    let desc: string | undefined;
     if (line.startsWith('C ')) {
-      ({ kind, routine } = this.onFrame(line));
+      ({ kind, routine, desc } = this.onFrame(line));
     } else if (line.startsWith('  ')) {
       this.onIndented(line);
       kind = '';
@@ -367,13 +373,16 @@ class ConsoleStore {
       this.helpSection = null;
       kind = this.onMessage(line);
     }
-    this.addLog(line, kind, routine);
+    this.addLog(line, kind, routine, desc);
     this.changed();
   }
 
   private onMessage(line: string): LogKind {
     let m: RegExpMatchArray | null;
-    if ((m = line.match(/^mode: (\w+) (?:saved|until power-off), restarting/))) {
+    if ((m = line.match(/^firmware: .*\bbuild (\d+)$/))) {
+      this.build = Number(m[1]);
+      return '';
+    } else if ((m = line.match(/^mode: (\w+) (?:saved|until power-off), restarting/))) {
       this.restarting = m[1] as Mode;
       this.setNotice({ status: 'info', text: t.notices.restarting });
     } else if ((m = line.match(/^mode: already (\w+)/))) {
@@ -387,7 +396,7 @@ class ConsoleStore {
       }
       if (this.updating) {
         this.updating = false;
-        this.setNotice({ status: 'success', text: t.notices.firmwareUpdated(m[1]) }, 15_000);
+        this.setNotice({ status: 'success', text: t.notices.firmwareUpdated(m[1], this.build) }, 15_000);
       }
     } else if ((m = line.match(/^settings: (saved|not saved|save failed)$/))) {
       const p = this.pending;
@@ -499,7 +508,7 @@ class ConsoleStore {
     this.recentKeys = [{ name, at }, ...this.recentKeys].slice(0, 10);
   }
 
-  private onFrame(line: string): { kind: LogKind; routine: boolean } {
+  private onFrame(line: string): { kind: LogKind; routine: boolean; desc?: string } {
     const f = parseFrameLine(line);
     if (!f) return { kind: '', routine: false };
     const now = performance.now();
@@ -526,7 +535,7 @@ class ConsoleStore {
 
     let kind: LogKind = '';
     let routine = true;
-    if (f.check === 'bad checksum' || f.check === 'bad parity') {
+    if (f.check === 'bad checksum' || f.check === 'bad crc' || f.check === 'bad parity') {
       s.bad++;
       this.badFrames++;
       kind = 'bad';
@@ -551,33 +560,46 @@ class ConsoleStore {
         rewritten: !!f.wheel,
       };
     }
-    if (f.id === 0x0e && d.length >= 4) {
+    // Key changes become PRESS / RELEASE events. A damaged frame could fake one, so only good frames count.
+    const events: string[] = [];
+    const press = (name: string) => {
+      this.keyPress(name, wallNow);
+      events.push(t.describe.press(name));
+    };
+    const name0E = (c: number) => KEYS_0E[c] ?? t.buttons.unknownKey('0x0E', hex(c));
+    const name0F = (c: number) => KEYS_0F[c] ?? t.buttons.unknownKey('0x0F', hex(c));
+    if (f.id === 0x0e && d.length >= 4 && f.check === 'ok') {
       const code = d[1];
+      // TA also sets 0x0F byte 3 bit 6, which is where its events come from.
       if (code !== this.held0E) {
-        if (code) this.keyPress(KEYS_0E[code] ?? t.buttons.unknownKey('0x0E', hex(code)), wallNow);
+        if (this.held0E && this.held0E !== KEY_0E_TA) events.push(t.describe.release(name0E(this.held0E)));
+        if (code && code !== KEY_0E_TA) press(name0E(code));
         this.held0E = code;
         routine = false;
       }
       if (code) kind ||= 'key';
     }
-    if (f.id === 0x0f && d.length >= 4) {
+    if (f.id === 0x0f && d.length >= 4 && f.check === 'ok') {
       const code = d[2];
       const ta = (d[3] & 0x40) !== 0;
       if (code !== this.held0F) {
-        if (code !== KEY_0F_IDLE) this.keyPress(KEYS_0F[code] ?? t.buttons.unknownKey('0x0F', hex(code)), wallNow);
+        if (this.held0F !== KEY_0F_IDLE) events.push(t.describe.release(name0F(this.held0F)));
+        if (code !== KEY_0F_IDLE) press(name0F(code));
         this.held0F = code;
         routine = false;
       }
       if (ta !== this.heldTA) {
-        if (ta) this.keyPress(t.buttons.travelAssist, wallNow);
+        if (ta) press(t.buttons.travelAssist);
+        else events.push(t.describe.release(t.buttons.travelAssist));
         this.heldTA = ta;
         routine = false;
       }
       if (ta) kind ||= 'key';
       if (code !== KEY_0F_IDLE) kind ||= 'key';
     }
+    if (events.length) kind ||= 'key';
     this.keyHeld = this.held0E !== 0 || this.held0F !== KEY_0F_IDLE || this.heldTA;
-    return { kind, routine };
+    return { kind, routine, desc: events.length ? events.join(' · ') : undefined };
   }
 }
 

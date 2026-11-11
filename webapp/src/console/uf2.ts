@@ -12,6 +12,7 @@ const FLASH_START = 0x10000000;
 const FLASH_SIZE = 2 * 1024 * 1024; // RP2040-Zero
 const MODE_SECTOR = FLASH_START + FLASH_SIZE - 4096; // where the firmware keeps its settings
 const PROGRAM_NAME = 'lin_light_bridge';
+const BUILD_ID = /lin_light_bridge build (\d+)/; // firmware_id in console.c
 
 export interface Uf2Info {
   fileName: string;
@@ -21,17 +22,9 @@ export interface Uf2Info {
   end: number;
   familyOk: boolean;
   isThisProject: boolean;
+  build: number | null; // null: firmware from before build numbers, or not this project's
   touchesModeSector: boolean;
   errors: string[];
-}
-
-function containsAscii(haystack: Uint8Array, needle: string) {
-  const n = new TextEncoder().encode(needle);
-  outer: for (let i = 0; i + n.length <= haystack.length; i++) {
-    for (let j = 0; j < n.length; j++) if (haystack[i + j] !== n[j]) continue outer;
-    return true;
-  }
-  return false;
 }
 
 export function parseUf2(fileName: string, buffer: ArrayBuffer): Uf2Info {
@@ -46,6 +39,7 @@ export function parseUf2(fileName: string, buffer: ArrayBuffer): Uf2Info {
     end: 0,
     familyOk: false,
     isThisProject: false,
+    build: null,
     touchesModeSector: false,
     errors,
   };
@@ -84,7 +78,13 @@ export function parseUf2(fileName: string, buffer: ArrayBuffer): Uf2Info {
   info.start = start;
   info.end = end;
   info.familyOk = family;
-  info.isThisProject = containsAscii(payload.subarray(0, payloadLen), PROGRAM_NAME);
+  let text = '';
+  for (let i = 0; i < payloadLen; i += 8192) {
+    text += String.fromCharCode(...payload.subarray(i, Math.min(i + 8192, payloadLen)));
+  }
+  info.isThisProject = text.includes(PROGRAM_NAME);
+  const id = text.match(BUILD_ID);
+  info.build = id ? Number(id[1]) : null;
   info.touchesModeSector = end > MODE_SECTOR;
   if (!family) errors.push(t.uf2.notRp2040);
   if (start < FLASH_START || end > FLASH_START + FLASH_SIZE) {

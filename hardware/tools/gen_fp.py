@@ -7,11 +7,12 @@ OUT = os.path.join(os.path.dirname(__file__), "..", "lib", "adapter.pretty", "RP
 HOLE_X, PITCH, TOP_Y = 7.62, 2.54, -10.16
 PAD_D, DRILL = 1.7, 1.0
 W, H = 9.0, 11.75
+MODEL = "${KIPRJMOD}/lib/adapter.3dshapes/RP2040-Zero_on_headers.wrl"  # tools/gen_3d.py
 
 
 def main():
     L = ['(footprint "RP2040-Zero"', '\t(version 20241229)', '\t(generator "gen_fp_py")', '\t(layer "F.Cu")',
-         '\t(descr "Waveshare RP2040-Zero plugged into two 1x9 2.54mm female sockets. Side rows only, GP9-GP13 omitted")',
+         '\t(descr "Waveshare RP2040-Zero soldered on two 1x9 2.54mm male headers. Side rows only, GP9-GP13 omitted")',
          '\t(tags "RP2040 Waveshare module pin socket")',
          '\t(property "Reference" "REF**" (at 0 -13.2 0) (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15))))',
          '\t(property "Value" "RP2040-Zero" (at 0 13.2 0) (layer "F.Fab") (effects (font (size 1 1) (thickness 0.15))))',
@@ -30,6 +31,7 @@ def main():
         shape = "rect" if num == 1 else "circle"
         L.append(f'\t(pad "{num}" thru_hole {shape} (at {sign * HOLE_X:.2f} {y:.2f}) (size {PAD_D} {PAD_D}) '
                  f'(drill {DRILL}) (layers "*.Cu" "*.Mask"))')
+    L.append(f'\t(model "{MODEL}" (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0)))')
     L.append(")")
     with open(OUT, "w", encoding="utf8", newline="\n") as f:
         f.write("\n".join(L) + "\n")

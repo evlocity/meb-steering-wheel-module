@@ -24,11 +24,35 @@ export function linChecksum(pid: number, data: readonly number[]): number {
   return ~sum & 0xff;
 }
 
+// VW E2E protection in 0x0F and 0x11: byte 0 = CRC-8 (AUTOSAR, poly 0x2F) over bytes 1-7 plus a
+// secret byte picked by the counter in byte 1's low nibble. Tables derived from the captures (README §1).
+const E2E_SECRETS: Record<number, readonly number[]> = {
+  0x0f: [0x6a, 0x38, 0xb4, 0x27, 0x22, 0xef, 0xe1, 0xbb, 0xf8, 0x80, 0x84, 0x49, 0xc7, 0x9e, 0x1e, 0x2b],
+  0x11: [0xda, 0x6b, 0x0e, 0xb2, 0x78, 0xbd, 0x5a, 0x81, 0x7b, 0xd6, 0x41, 0x39, 0x76, 0xb6, 0xd7, 0x35],
+};
+
+function crc8h2f(bytes: readonly number[]): number {
+  let crc = 0xff;
+  for (const b of bytes) {
+    crc ^= b;
+    for (let i = 0; i < 8; i++) crc = crc & 0x80 ? ((crc << 1) ^ 0x2f) & 0xff : (crc << 1) & 0xff;
+  }
+  return crc ^ 0xff;
+}
+
+/** The E2E byte 0 a frame should carry, or null for frames without E2E protection. */
+export function e2eCrc(id: number, data: readonly number[]): number | null {
+  const secrets = E2E_SECRETS[id];
+  if (!secrets || data.length !== 8) return null;
+  return crc8h2f([...data.slice(1), secrets[data[1] & 0x0f]]);
+}
+
 export const FRAME_NAMES = t.frames.names;
 
 export const KEYS_0E = t.buttons.keys0E;
 export const KEYS_0F = t.buttons.keys0F;
 export const KEY_0F_IDLE = 0x80;
+export const KEY_0E_TA = 0x74; // comes with 0x0F byte 3 bit 6, which is what reports Travel Assist
 
 /** How a module is shown. Firmware before the rename (and lists cached from it) still say "light". */
 export const moduleLabel = (name: string) => (name === 'light' ? 'backlight' : name);
@@ -46,7 +70,7 @@ export function lightFormat(d: readonly number[]): string {
   return hexs(d);
 }
 
-export type FrameCheck = 'ok' | 'bad checksum' | 'bad parity' | 'no response';
+export type FrameCheck = 'ok' | 'bad checksum' | 'bad crc' | 'bad parity' | 'no response';
 
 export interface ParsedFrame {
   pid: number;
@@ -68,10 +92,12 @@ export function parseFrameLine(line: string): ParsedFrame | null {
   let data: number[] = [];
   let checksum: number | null = null;
   let check: FrameCheck = 'ok';
+  let e2e: number | null;
   if (car.length >= 3) {
     data = car.slice(1, -1);
     checksum = car[car.length - 1];
     if (linChecksum(pid, data) !== checksum) check = 'bad checksum';
+    else if ((e2e = e2eCrc(id, data)) !== null && e2e !== data[0]) check = 'bad crc';
   } else if (car.length === 2) {
     checksum = car[1];
     check = 'bad checksum'; // one byte can't be data plus checksum
@@ -80,4 +106,53 @@ export function parseFrameLine(line: string): ParsedFrame | null {
   }
   if (linPid(id) !== pid) check = 'bad parity';
   return { pid, id, data, checksum, check, wheel: w && w.length > 1 ? w.slice(0, -1) : null };
+}
+
+function lightDetail(d: readonly number[], label: (n: number) => string) {
+  const D = t.describe;
+  const format = d[1] === 0xf9 ? D.mqbFormat : d[1] === 0x7f || d[1] === 0x7e ? D.idFormat : '';
+  return label(d[0]) + (format ? ` (${format})` : '');
+}
+
+// Diagnostics (UDS over LIN): byte 0 = NAD, byte 1 = PCI (0x0n single, 0x1n first, 0x2n next part).
+function diagDetail(id: number, d: readonly number[]): string[] {
+  const D = t.describe;
+  if (id === 0x3c && d[0] === 0x00) return [D.goToSleep];
+  const parts = [D.nad(hex(d[0]))];
+  const pci = d[1] >> 4;
+  if (pci === 2) return [...parts, D.part(d[1] & 0x0f)];
+  const at = pci === 1 ? 3 : 2; // where the service byte sits
+  const sid = d[at];
+  const did = (d[at + 1] << 8) | d[at + 2];
+  if (sid === 0x22 || sid === 0x62) parts.push(D.read(hex(d[at + 1]) + hex(d[at + 2]), D.dids[did]));
+  else if (sid !== undefined) parts.push(D.service(hex(sid)));
+  if (pci === 1) parts.push(D.firstOf(((d[1] & 0x0f) << 8) | d[2]));
+  return parts;
+}
+
+/** What a firmware frame line means, for the log; null for other lines and unknown frame IDs. */
+export function describeFrame(line: string): string | null {
+  const f = parseFrameLine(line);
+  const D = t.describe;
+  if (f?.check === 'bad parity') return D.check['bad parity']; // the ID itself is unreliable
+  const name = f && FRAME_NAMES[f.id];
+  if (!f || !name) return null;
+  const d = f.data;
+  const parts = [name];
+  if (f.check !== 'ok') {
+    parts.push(D.check[f.check]);
+  } else if (f.id === 0x0d && d.length >= 4) {
+    parts.push(lightDetail(d, D.brightness));
+    if (f.wheel && f.wheel.length >= 4) parts.push(lightDetail(f.wheel, D.toWheel));
+  } else if (f.id === 0x0e && d.length >= 2) {
+    parts.push(d[1] ? D.held(KEYS_0E[d[1]] ?? t.buttons.unknownKey('0x0E', hex(d[1]))) : D.noKey);
+  } else if (f.id === 0x0f && d.length >= 4) {
+    const keys = [];
+    if (d[2] !== KEY_0F_IDLE) keys.push(KEYS_0F[d[2]] ?? t.buttons.unknownKey('0x0F', hex(d[2])));
+    if (d[3] & 0x40) keys.push(t.buttons.travelAssist);
+    parts.push(keys.length ? D.held(keys.join(' + ')) : D.noKey);
+  } else if ((f.id === 0x3c || f.id === 0x3d) && d.length === 8) {
+    parts.push(...diagDetail(f.id, d));
+  }
+  return parts.join(' · ');
 }

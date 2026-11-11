@@ -34,6 +34,19 @@
 		(45 "User.4" user)
 	)
 	(setup
+		(stackup
+			(layer "F.SilkS" (type "Top Silk Screen") (color "White"))
+			(layer "F.Paste" (type "Top Solder Paste"))
+			(layer "F.Mask" (type "Top Solder Mask") (color "Blue") (thickness 0.01))
+			(layer "F.Cu" (type "copper") (thickness 0.035))
+			(layer "dielectric 1" (type "core") (thickness 1.51) (material "FR4") (epsilon_r 4.5) (loss_tangent 0.02))
+			(layer "B.Cu" (type "copper") (thickness 0.035))
+			(layer "B.Mask" (type "Bottom Solder Mask") (color "Blue") (thickness 0.01))
+			(layer "B.Paste" (type "Bottom Solder Paste"))
+			(layer "B.SilkS" (type "Bottom Silk Screen") (color "White"))
+			(copper_finish "HAL lead-free")
+			(dielectric_constraints no)
+		)
 		(pad_to_mask_clearance 0)
 		(allow_soldermask_bridges_in_footprints no)
 		(tenting
@@ -1864,7 +1877,7 @@
 		(layer "F.Cu")
 		(uuid "7bf60a91-8adf-430b-b5fa-71afe4d61c11")
 		(at 110.3 114.6)
-		(descr "Waveshare RP2040-Zero plugged into two 1x9 2.54mm female sockets. Side rows only, GP9-GP13 omitted")
+		(descr "Waveshare RP2040-Zero soldered on two 1x9 2.54mm male headers. Side rows only, GP9-GP13 omitted")
 		(tags "RP2040 Waveshare module pin socket")
 		(property "Reference" "U1"
 			(at 0 -13.2 0)
@@ -2142,6 +2155,17 @@
 			(uuid "a3d98b04-5ca3-4431-897b-92a0902237f2")
 		)
 		(embedded_fonts no)
+		(model "${KIPRJMOD}/lib/adapter.3dshapes/RP2040-Zero_on_headers.wrl"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
 	)
 	(footprint "Capacitor_SMD:C_0603_1608Metric"
 		(layer "F.Cu")
