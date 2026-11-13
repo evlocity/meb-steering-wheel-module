@@ -1,5 +1,6 @@
 #include "bridge.h"
 
+#include "board.h"
 #include "config.h"
 #include "hardware/structs/sio.h"
 #include "hardware/structs/timer.h"
@@ -13,10 +14,6 @@ volatile uint32_t g_bridge_heartbeat;
 
 enum dir { DIR_IDLE, DIR_C2W, DIR_W2C };
 
-#define M_CAR_RX (1u << PIN_CAR_RX)
-#define M_CAR_TX (1u << PIN_CAR_TX)
-#define M_WHL_RX (1u << PIN_WHL_RX)
-#define M_WHL_TX (1u << PIN_WHL_TX)
 #define M_INJECT (1u << PIN_INJECT)
 
 static inline void drive(uint32_t mask, bool level) {
@@ -26,6 +23,9 @@ static inline void drive(uint32_t mask, bool level) {
 
 // Runs from RAM so flash/XIP stalls can't add latency to the mirrored edges.
 void __not_in_flash_func(bridge_core1_entry)(void) {
+    // The board's pins, read once: the loop works on these masks.
+    const uint32_t m_car_rx = 1u << g_board.car_rx, m_car_tx = 1u << g_board.car_tx;
+    const uint32_t m_whl_rx = 1u << g_board.whl_rx, m_whl_tx = 1u << g_board.whl_tx;
     enum dir dir = DIR_IDLE;
     bool releasing = false;
     uint32_t release_t0 = 0;
@@ -33,13 +33,13 @@ void __not_in_flash_func(bridge_core1_entry)(void) {
     for (;;) {
         g_bridge_heartbeat++;
         uint32_t in = sio_hw->gpio_in;
-        bool car = in & M_CAR_RX;
-        bool whl = in & M_WHL_RX;
+        bool car = in & m_car_rx;
+        bool whl = in & m_whl_rx;
 
         if (g_inject || g_block_c2w) {
             if (g_inject && !(uart1_hw->fr & UART_UARTFR_BUSY_BITS)) g_inject = false;
-            drive(M_CAR_TX, true);
-            drive(M_WHL_TX, g_inject ? (in & M_INJECT) : true);
+            drive(m_car_tx, true);
+            drive(m_whl_tx, g_inject ? (in & M_INJECT) : true);
             dir = DIR_IDLE;
             releasing = false;
             continue;
@@ -52,15 +52,15 @@ void __not_in_flash_func(bridge_core1_entry)(void) {
 
         switch (dir) {
         case DIR_C2W:
-            drive(M_WHL_TX, car);
-            drive(M_CAR_TX, true);
+            drive(m_whl_tx, car);
+            drive(m_car_tx, true);
             break;
         case DIR_W2C:
-            drive(M_CAR_TX, whl);
-            drive(M_WHL_TX, true);
+            drive(m_car_tx, whl);
+            drive(m_whl_tx, true);
             break;
         default:
-            drive(M_CAR_TX | M_WHL_TX, true);
+            drive(m_car_tx | m_whl_tx, true);
             break;
         }
 
@@ -86,8 +86,9 @@ void __not_in_flash_func(bridge_core1_entry)(void) {
 // Carsim: the wheel side follows UART1, which core0 drives as the LIN master.
 // The SDK's UART break disables the UART for 15 bit times, hence the separate break flag.
 void __not_in_flash_func(carsim_core1_entry)(void) {
+    const uint32_t m_whl_tx = 1u << g_board.whl_tx;
     for (;;) {
         g_bridge_heartbeat++;
-        drive(M_WHL_TX, !g_carsim_break && (sio_hw->gpio_in & M_INJECT));
+        drive(m_whl_tx, !g_carsim_break && (sio_hw->gpio_in & M_INJECT));
     }
 }

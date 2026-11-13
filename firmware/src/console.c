@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "board.h"
 #include "bus.h"
 #include "carsim.h"
 #include "led.h"
@@ -33,6 +34,7 @@ static void print_module(const module_t *m) {
 
 static void print_status(void) {
     printf("firmware: %s\n", firmware_id);
+    printf("hardware: %c\n", g_board.type);
     print_mode();
     print_cpu();
     for (unsigned i = 0; i < module_count; i++) print_module(modules[i]);

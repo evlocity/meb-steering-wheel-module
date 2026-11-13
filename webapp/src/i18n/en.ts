@@ -12,6 +12,7 @@ export const en = {
     connect: 'Connect',
     reconnect: 'Reconnect',
     version: (n: number) => `Firmware version: ${n}`,
+    hardware: (type: string) => `Hardware type: ${type}`,
   },
 
   status: {

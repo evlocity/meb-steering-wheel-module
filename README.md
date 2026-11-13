@@ -21,8 +21,8 @@ More documentation:
   every component does.
 * [`docs/ordering.md`](docs/ordering.md): the JLCPCB order, where every other part comes
   from, what is still needed, and test equipment.
-* [`docs/design-log.md`](docs/design-log.md): how rev A got here, with the reason for each
-  design decision, the alternatives that were dropped, and tooling notes.
+* [`docs/design-log.md`](docs/design-log.md): how rev A and the smaller rev B board got here,
+  with the reason for each design decision, the alternatives that were dropped, and tooling notes.
 
 ---
 
@@ -241,11 +241,80 @@ on the board and are replaced as a whole), then export:
 & "$env:LOCALAPPDATA\Programs\KiCad\10.0\bin\python.exe" hardware\tools\gen_pcb.py labels
 ```
 
+### Hardware v2 (rev B): the same circuit on a smaller board
+
+[`hardware-v2/`](hardware-v2/) is a second version of the board, with the same circuit, parts
+and connector pins as rev A. The module lies along the board and its lines run underneath it.
+That needs other GPIOs than rev A, so the firmware knows two **hardware types**: rev A is type
+A, rev B is type B, and it finds out by itself which board it is on (§4). Rev A in `hardware/`
+is unchanged. Rev B has not been ordered or built yet.
+
+| | Rev A ([`hardware/`](hardware/)) | Rev B ([`hardware-v2/`](hardware-v2/)) |
+|---|---|---|
+| Board | 53.3 × 26.4 mm | **48.2 × 21.0 mm**, 28 % less area |
+| RP2040-Zero | Upright, USB-C at the top edge | Turned 90° to the left: it lies along the board, USB-C at the left edge |
+| Module lines | Around the module, GP1–GP7 | Under the module, straight into the transceivers |
+| Hardware type | A | B: other GPIOs (table under "Connector pins"), GP14 tied to GND |
+| Regulator cooling | 0.4 mm traces | GND copper: 34 mm² on top, 211 mm² on the bottom, joined by 6 vias |
+| Vias | 11 | 18 (6 of them for the regulator's copper) |
+| Routing | Generated, then finished by hand | Written out in [`tools/routes.py`](hardware-v2/tools/routes.py) |
+| Case | [`hardware/case/`](hardware/case/) | None yet: the rev A case does not fit |
+
+![Rev B, top](hardware-v2/render/top.png)
+
+* **Module:** GP0–GP8 are the top pin row; 5 V, GND, 3V3, GP29–GP26, GP15 and GP14 the bottom
+  row. The module's edge is level with the left board edge, so the USB-C socket points off the
+  board.
+* **Module lines:** each of the seven lines leaves its pin towards the middle of the module
+  and runs under it on the top layer, straight into U2, R5 and U3, without a via. Under the
+  module the lines of the top row come out above those of the bottom row, the top row in
+  reverse pin order and the bottom row in pin order. The GPIOs are picked so that this is the
+  order of the transceiver pins: GP1, GP0, GP29, GP28, GP27, GP26, GP15. With rev A's GP1–GP7
+  the lines would come out mirrored.
+* **Module height:** the module has to stand on its header spacers, 2.5 mm above the board,
+  as on rev A. **Don't solder it flat onto a rev B board:** the solder points on its
+  underside would then sit on the traces. Vias and copper areas stay out from under the
+  module.
+* **Hardware mark:** GP14 is tied to GND on the board. That is how the firmware tells a rev B
+  board from a rev A board, where GP14 is not connected.
+* **Rules kept from rev A:** no top traces under any other part, GND, KL30 and the bottom
+  +5 V 0.4 mm and the rest 0.25 mm, traces at 0°/45°/90°, every join on a pad, via or shared
+  end point, branches only on nets with three or more pins.
+* **Power:** on the bottom layer, +5 V runs from C6 along the module's top pin row to pin 1,
+  and GND from pin 2 along the bottom pin row to a via at TVS1. Both stay 0.5 mm away from
+  the pins' solder pads. From TVS1, GND runs on the top past C3, U3 and C5 to J2. The bottom
+  also carries the VBAT column with its branches and the KL30 link to D1; each has its name
+  next to it.
+* **Regulator (U4):** its ground end sits in a GND copper area that reaches J1, with a larger
+  area on the bottom and six vias next to it. Both are there to spread the regulator's heat,
+  under the solder mask like any trace. Estimated at roughly a third less temperature rise
+  than rev A, with the bottom area as the larger half of that gain
+  ([design log §20](docs/design-log.md)). Not measured.
+* **Size:** the board is as wide as the module plus the parts, and as tall as the parts right
+  of the module need. The two connectors on the right edge need about 20.3 mm, and K1 has to
+  fit between their pin labels. A lower board needs parts under the module or another
+  connector arrangement.
+* **Checks:** ERC 0 violations; DRC 0 violations and 0 unconnected with all severities and
+  schematic parity. The BOM files are identical to rev A's.
+
+`hardware-v2\build.ps1` regenerates everything from [`tools/netlist.py`](hardware-v2/tools/netlist.py)
+(parts and positions) and `tools/routes.py` (traces, vias, copper areas): schematic, board,
+silkscreen, ERC, DRC, fab files in [`fab/`](hardware-v2/fab/) and renders. It needs KiCad 10 and
+Python, not Freerouting. After editing the board in KiCad, use `build.ps1 -ExportOnly`: a plain
+run rebuilds the board from the two files and overwrites hand edits. The `labels` step works as
+on rev A.
+
+Before ordering rev B, check the part orientations in JLCPCB's placement viewer again (D4 and
+TVS1 are turned 180° compared with rev A). A rev B board needs firmware build 8 or newer.
+
 ### BOM
+
+The parts and connector pins below are the same for both board versions. The MCU pins differ:
+see the table under "Connector pins".
 
 | Ref | Part | Notes |
 |---|---|---|
-| U1 | Waveshare **RP2040-Zero** | Soldered straight onto the board (not removable) on two **1×9 male headers** (2.54 mm) on the module's side rows, pins pointing down through the board. The headers' plastic spacer holds the module 2.5 mm above the board. Trim the pins under the board to about 2 mm after soldering. A module with a 5-pin header on its short end needs those pins cut flush with their spacer, as the board has no holes for them. The USB-C faces the top edge and sits above the board, so a USB cable plugs in with the module in place. |
+| U1 | Waveshare **RP2040-Zero** | Soldered straight onto the board (not removable) on two **1×9 male headers** (2.54 mm) on the module's side rows, pins pointing down through the board. The headers' plastic spacer holds the module 2.5 mm above the board. Trim the pins under the board to about 2 mm after soldering. A module with a 5-pin header on its short end needs those pins cut flush with their spacer, as the board has no holes for them. The USB-C faces the top edge (rev B: the left edge) and sits above the board, so a USB cable plugs in with the module in place. |
 | U2, U3 | NXP **TJA1021T/20** (SO-8) | U2 car side (slave), U3 wheel side (master). |
 | U4 | TI **TPS7B8150-Q1** (WSON-6 2×2) | 5 V / 150 mA, 40 V in, ~3 µA Iq, EN driven by U2's INH. |
 | K1 | **CPC1117N** (SOP-4) | 60 V normally-closed OptoMOS, the fail-safe bypass. |
@@ -253,7 +322,7 @@ on the board and are replaced as a whole), then export:
 | D4 + R1 | 1N4148W + 1 kΩ | Master termination on LIN_WHL, fed from U3 INH. |
 | TVS1 | SMAJ26A | VBAT clamp. |
 | R4 | 100k | EN pull-down. |
-| R5 | 330 | K1 LED, ~6 mA from GP4 (set to 12 mA drive strength). |
+| R5 | 330 | K1 LED, ~6 mA from the bypass pin (GP4 on rev A, GP28 on rev B; set to 12 mA drive strength). |
 | C1 | 10 µF 50 V (1206) | VBAT bulk. |
 | C2, C3 | 100 nF | VBAT decoupling U2 (also U4's input, right next to it) / U3. |
 | C4 / C5 | 220 pF / 1 nF | LIN_CAR (slave) / LIN_WHL (master) node caps. |
@@ -281,9 +350,24 @@ Pin names are on the top silkscreen, left of each connector. The order mirrors b
 
 GND, KL30a and SIG pass straight through the board. Only LIN is split.
 
-MCU pins: GP1/GP2/GP3 = U2 RXD/SLP_N/TXD, GP4 = K1 LED, GP5/GP6/GP7 = U3
-RXD/SLP_N/TXD. The order follows the transceiver pins so every trace fits on the top
-layer. **GP8 is the internal injection UART, so leave it unconnected.** GP0 is unused.
+MCU pins, per hardware type:
+
+| Line | Type A (rev A) | Type B (rev B) |
+|---|---|---|
+| U2 RXD (car side) | GP1 | GP1 |
+| U2 SLP_N | GP2 | GP0 |
+| U2 TXD | GP3 | GP29 |
+| K1 LED (bypass) | GP4 | GP28 |
+| U3 RXD (wheel side) | GP5 | GP27 |
+| U3 SLP_N | GP6 | GP26 |
+| U3 TXD | GP7 | GP15 |
+| Hardware mark | GP14 not connected | GP14 to GND |
+
+On both boards the order follows the transceiver pins, so every one of these traces fits on
+the top layer: around the module on rev A, under it on rev B. The car-side RXD is on GP1 on
+both, because the firmware reads it with UART0. **GP8 is the internal injection UART, so
+leave it unconnected.** The other pins are unused.
+
 If you plug in USB while the board also has 12 V on KL30, U4 and the USB host both
 feed the module's 5 V pin. Waveshare's FAQ confirms that pin is wired straight to
 USB VBUS with no diode, so plug USB straight in only with KL30 disconnected. To log
@@ -295,8 +379,8 @@ harness inside the wheel cavity, **away from the airbag deployment path and the 
 
 ### Case
 
-[`hardware/case/`](hardware/case/) has a two-part snap-fit case for the board with the
-RP2040-Zero soldered on: **57.5 × 30.6 × 16.6 mm** outside (base 11.5 mm, lid 5.1 mm
+[`hardware/case/`](hardware/case/) has a two-part snap-fit case for the rev A board with the
+RP2040-Zero soldered on (rev B has no case yet): **57.5 × 30.6 × 16.6 mm** outside (base 11.5 mm, lid 5.1 mm
 plus its inner lip and tabs). Both halves are printed in opaque black.
 
 * **Base:** the board rests on a 0.8 mm ledge, 3 mm above the floor, so the module's header
@@ -368,7 +452,8 @@ Swapping the original harness back restores stock.
 
 | File | Role |
 |---|---|
-| [`src/config.h`](firmware/src/config.h) | Pins, baud rate, bus timings, carsim schedule. |
+| [`src/config.h`](firmware/src/config.h) | Fixed pins, baud rate, bus timings, carsim schedule. |
+| [`src/board.c`](firmware/src/board.c) | Hardware type A or B: which one this board is, and its pins. |
 | [`src/lin.h`](firmware/src/lin.h) | PID parity, classic/enhanced checksum, frame type. |
 | [`src/main.c`](firmware/src/main.c) | Start-up, operation mode, processor speed, sleep, watchdog. |
 | [`src/bridge.c`](firmware/src/bridge.c) | Core 1: bit-level repeater (normal), wheel-side driver (carsim). |
@@ -399,6 +484,17 @@ plugging in USB, or with the console app's **Firmware update** (below).
 Raise it by one for every new firmware version; the next build picks it up. The board
 prints it first in `status` (`firmware: lin_light_bridge build 1`), and `picotool info`
 shows it as the program version.
+
+**Hardware type:** the same firmware runs on both boards (from build 8). At start-up it reads
+GP14 with its pull-up on: low means type B (rev B ties the pin to GND), high means type A (on
+rev A nothing is connected to it). It then uses that type's pins, listed in §3 and in
+[`src/board.c`](firmware/src/board.c). `status` prints the result as `hardware: A` or
+`hardware: B`, and the console app shows it in its header. The two pin sets share only the
+car-side RXD input. Firmware that takes one board for the other therefore drives only pins
+with nothing on them: the bypass stays closed and the buttons keep working, unlit. It can't
+put the transceivers to sleep either, so the board would most likely stay powered (a TJA1021
+holds INH high until it has been put to sleep once): don't leave it in the car like that. A
+rev B board that reports `hardware: A` has a GP14 pin that isn't soldered to the board.
 
 **LED:** the RP2040-Zero's RGB LED (a WS2812 on GP16) flashes **blue once** at every
 start-up, so a restart or a watchdog reset shows, **green once** when a computer connects
@@ -471,7 +567,7 @@ Commands, in the same USB terminal:
 
 | Command | |
 |---|---|
-| `status` | Firmware build, operation mode, processor speed, every module with its settings, and whether they're saved. Also printed whenever a terminal connects. |
+| `status` | Firmware build, hardware type, operation mode, processor speed, every module with its settings, and whether they're saved. Also printed whenever a terminal connects. |
 | `help` | All commands and modules. |
 | `modules` | Every module: on (loaded) or off, the frame IDs it touches, and what it does. |
 | `mode normal\|passive\|carsim` | Restarts in that operation mode (`mode: normal, restarting`; `mode: carsim until power-off, restarting`). Nothing is written to flash: `save` keeps the new mode, otherwise the next power-up starts in the saved one. |
@@ -490,7 +586,8 @@ only stick after `save`. The same goes for a mode or speed change: `status` show
 erase), so a frame that passes then goes to the wheel unchanged. Example status:
 
 ```
-firmware: lin_light_bridge build 7
+firmware: lin_light_bridge build 8
+hardware: A
 mode: normal
 cpu: 48 MHz
 backlight: on mode=follow min=0 level=100 carlevel=steps carframe=mqb
@@ -550,8 +647,8 @@ language, copy it to e.g. `nl.ts` (typed as `Messages`, so a missing key fails t
 list it in `webapp/src/i18n/index.ts`; the browser's language picks it. Text the board prints
 (settings descriptions, log lines) comes from the firmware and is not translated.
 
-Open the page, click **Connect** and pick the RP2040 in the browser's list. The
-page shows:
+Open the page, click **Connect** and pick the RP2040 in the browser's list. The header
+shows the board's firmware version and, from build 8, its hardware type. The page shows:
 
 * the operation mode, with buttons to switch it (each switch asks first, since it
   restarts; **Save to flash** keeps the new mode). Carsim always gets a red danger dialog instead: it is never allowed with the
@@ -640,7 +737,8 @@ Wiring, all GH pigtails:
 All bench steps: 12 V supply, USB through the isolator (see §3), wiring as in §4
 "Carsim (bench)".
 
-1. **Bench, buttons** (one board, `mode carsim`, backlight module defaults): the buttons
+1. **Bench, buttons** (one board, `mode carsim`, backlight module defaults): `status` should
+   show the board's own hardware type (`hardware: A` on rev A, `hardware: B` on rev B). The buttons
    should light and dim in four steps as byte 0 changes. Press every button and check
    that the `C 8E` / `C CF` lines change (`capture2.txt` lists the codes). This tests
    the wheel side, U3's master pull-up and the MQB payload.

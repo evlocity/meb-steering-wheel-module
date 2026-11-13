@@ -1,6 +1,6 @@
 # Design log (3–8 November 2026)
 
-Every design decision made while reviewing and laying out rev A, in order, with the reason
+Every design decision made while reviewing and laying out rev A and rev B, in order, with the reason
 behind it and the alternatives that were dropped. The [README](../README.md) describes the
 current design; this file explains how it got there. Ordering and parts sourcing are in
 [ordering.md](ordering.md).
@@ -594,6 +594,140 @@ Request: flash the RP2040's LED at boot and after a save.
   enter the bootloader mid-flash and the LED stay yellow through update mode, until the
   new firmware starts. Not seen on a board yet.
 
+## 20. Hardware v2 (rev B) and hardware types A and B (13 Nov)
+
+Requests, in this order: a second hardware version in a new folder with the RP2040-Zero turned
+90° to the left, so the board gets smaller, moving parts and lines as needed; copper around
+the 5 V regulator so it runs cooler (§17, finding 2); find out whether the module's lines can
+go under the module instead of around its top; the firmware may get other pins for the
+transceivers, and must then support hardware type A or type B.
+
+**The project**
+
+- [`hardware-v2/`](../hardware-v2/) is a project of its own (`adapter-v2`) with copies of the
+  generators. Rev A in `hardware/` was not touched. Same circuit, parts and connector pins;
+  the BOM files are identical to rev A's.
+- **No Freerouting.** Every trace, via and copper area is written out in
+  [`tools/routes.py`](../hardware-v2/tools/routes.py) as lines between pad positions, which
+  come from `netlist.py`. Two helpers cut the corners at 45° and split the lines wherever a
+  pad, via or other trace end of the same net lies on them. The rules that took hand work on
+  rev A (0°/45°/90°, joins on shared end points, no jogs) hold by construction, and a
+  `build.ps1` run always gives the same board.
+- **Module turned 90° to the left:** GP0–GP8 are the top row, left to right; 5 V, GND, 3V3,
+  GP29–GP26, GP15, GP14 the bottom row. The USB-C is at the left edge, the module's edge
+  level with the board's.
+
+**First layout, dropped the same day**
+
+- Rev A's GPIOs. The seven lines left the top row upwards, ran in a strip along the top edge
+  and came down past the module's end into U2, R5 and U3. No copper between the module's
+  rows, as on rev A. 50.6 × 21.8 mm (22 % less area than rev A), 17 vias, DRC clean.
+
+**Lines under the module**
+
+- Under the module, lines from the top row come out in reverse pin order, above the lines
+  from the bottom row, which come out in pin order. With rev A's GP1–GP7 (all in the top
+  row) that gives WHL_TXD on top and CAR_RXD at the bottom: mirrored against the transceiver
+  pins. Each line would need two vias, or the transceivers would have to go on the bottom
+  of the board. Neither was built.
+- **With other GPIOs it fits without a via.** The order needed at the module's end is U2
+  RXD, SLP, TXD, then R5, then U3 RXD, SLP, TXD. CAR_RXD has to stay on a UART0 receive pin
+  and come out first, which leaves GP1. Only GP0 comes out between GP1 and the bottom row,
+  so it gets CAR_SLP. The other five come from the bottom row in pin order: GP29, GP28, GP27,
+  GP26, GP15. GP8 stays the unconnected injection UART.
+- **Traces under the module** undo the "no traces between the module's rows" request of §5
+  for rev B. The module stands 2.5 mm above the board on its header spacers, so nothing
+  touches them. Soldered flat, the bare solder points on the module's underside would sit on
+  the traces: the README says not to. Vias and copper areas are still kept out from under
+  the module (rule area), and the bottom layer there only carries +5 V and GND along the pin
+  rows.
+- **Result: 48.2 × 21.0 mm**, 28 % less area than rev A's 53.3 × 26.4 mm, and 2.4 mm
+  narrower and 0.8 mm lower than the first layout. The width is the module, the parts and
+  the connectors. The height is what the parts right of the module
+  need: the two connectors (about 20.3 mm), K1 between their pin labels (about 20.5 mm), and
+  the column U4, U2, R5, U3, C3 and the two SMA diodes with their outlines (21.0 mm). A lower
+  board needs parts under the module or another connector arrangement.
+- D4 and TVS1 are turned 180° compared with rev A: check them in JLCPCB's placement viewer.
+
+**Hardware type A or B**
+
+- **One firmware for both boards**, which works out at start-up which one it is on. Dropped:
+  a build option (two `.uf2` files, and an update could put the wrong one on a board) and a
+  setting (`defaults` or a blank module would lose it).
+- **The mark is GP14**, the pin left over in the bottom row: tied to GND on rev B, not
+  connected on rev A. `board_detect()` switches its pull-up on, waits 100 µs and reads it:
+  low is type B. Rev A needs no change this way. On type B the pin then gets its pull-down,
+  so no current flows through the strap.
+- **A wrong answer stays harmless for the car.** The two pin sets share only the car-side
+  RXD, an input. Firmware that takes one board for the other drives pins with nothing on
+  them, so the transceivers never transmit and the bypass stays closed: the buttons work,
+  unlit. It can't put the transceivers to sleep either, and a TJA1021 holds INH high until
+  it has been put to sleep once, so the board would stay powered. The likely cause is a
+  GP14 pin that isn't soldered on a rev B board, which then reports `hardware: A`.
+- **Firmware** ([`board.c`](../firmware/src/board.c)): the pin table of both types, and
+  `g_board`, a copy of the detected type in RAM. `config.h` keeps the pins that are the same
+  on both (GP8, GP14, the LED on GP16). Core 1's two loops read their pin masks once before
+  they start; both still run from RAM without a call (checked in the disassembly). The
+  masks are variables now instead of constants, which adds a few loads from the stack per
+  pass. Not measured; it is a fraction of the 260 ns pass of §18.
+- **GP26–GP29** are the RP2040's ADC pins, used here as ordinary digital pins. **GP15:** on
+  the first RP2040 chips (B0/B1) the SDK's USB enumeration workaround takes over GP15 for
+  about a millisecond after a USB bus reset. On type B that is WHL_TXD, so one frame could
+  get damaged when a USB cable is plugged in. B2 chips skip the workaround. Not checked
+  which chip the modules here have.
+- **`status`** prints `hardware: A` or `hardware: B` after the firmware line. The console
+  app shows it as a second badge in the header; with older firmware there is no badge. The
+  demo board reports type A.
+- **Firmware build 8.** It builds without warnings (the changed files also with
+  `-Wall -Wextra`), and the web app builds; the badge was
+  checked on the demo board. **Not run on a real board yet**, also not on rev A, where the
+  pins now come from the table: check that `status` shows `hardware: A` there and that
+  bring-up step 1 still passes.
+
+**Power and cooling**
+
+- **+5 V** goes from C6 through a via to the bottom, along the module's top pin row to pin
+  1. **GND** runs on the bottom from pin 2 along the bottom pin row to a via at TVS1, and
+  GP14 joins that line. Both keep 0.5 mm from the pins' solder pads. The first version had
+  0.21 mm there, which the design rules allow, but nothing needs the room and the module is
+  soldered by hand.
+- **Regulator:** U4's ground end sits in a GND copper area on top that reaches J1 (34 mm²),
+  with a larger area on the bottom (211 mm²) and six vias next to U4 and C1. Pads and vias
+  connect to the areas without thermal spokes. No via in U4's own pad: the paste would run
+  into it. Estimate: roughly 150–190 °C/W against rev A's 200–270 °C/W, so about a third
+  less temperature rise. Not measured.
+- **Is the bottom area needed?** Asked the same day, because the board has a solder mask
+  anyway. Both areas only spread U4's heat. The solder mask over them does not hold it back:
+  it is about 25 µm thick, and a masked surface gives off heat better than bare metal. A
+  heat-spreading model of the board (both copper layers on FR4, joined by the vias, still
+  air at 10 W/m²K on each face) gives, from U4's pad to the air: 136 °C/W with both areas,
+  186 °C/W with the top area only, 272 °C/W with neither, and 217 °C/W for rev A. For 1 cm²
+  of copper per layer the same model gives 111 °C/W, where TI's chart says 133 °C/W from
+  the junction. So the bottom area is the larger half of the gain. Without it the regulator
+  runs about a third hotter: roughly 10 °C more at 48 MHz and 17 °C more at 125 MHz. U2's
+  ground pin and the relay LED's ground also reach GND through the bottom area, so removing
+  it needs two traces. Decision: the bottom area stays.
+- The copper stays local to the regulator. The rest of the board keeps GND as traces, as on
+  rev A.
+
+**Checks**
+
+- ERC: 0 violations. GP14's pin is an input in the rev B symbol: a bidirectional pin tied
+  to GND next to the power flag gives a warning.
+- DRC with all severities and schematic parity: 0 violations, 0 unconnected, 0 parity issues.
+- A separate script on the finished board: every pad's net against `netlist.py` (19
+  footprints), all traces at 0°/45°/90°, GND, KL30 and the bottom +5 V 0.4 mm and the rest
+  0.25 mm, 18 vias of 0.6/0.3 mm, no loose trace ends and none off a pad's centre, branches only on
+  nets with three or more pins, smallest clearance 0.2 mm (inside U4's footprint), copper to
+  board edge 0.5 mm, hole to hole 0.4 mm, nothing in a rule area that forbids it.
+- The top and bottom renders and the schematic were looked at after the last build.
+
+**Still open**
+
+- Rev B has not been ordered or built.
+- No case: rev A's does not fit (other board size, USB-C on the short side).
+- Measure U4's temperature on the first board, as for rev A.
+
 ---
 
 ## Tooling notes
@@ -631,7 +765,18 @@ Things that cost time and are worth knowing before touching the generators again
   `MSYS2_ARG_CONV_EXCL="*"` and pass `C:/...` paths to KiCad's Python. Heredocs with
   backslash escapes mangle code (`\b` became a backspace); write scripts to files instead.
   `build.ps1` called with `-ExecutionPolicy Bypass` was blocked by the agent's permission
-  check, so its steps were run one by one.
+  check, so its steps were run one by one. On 13 Nov
+  `powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1` ran without that.
+- **Rev B generators** (`hardware-v2/tools/`):
+  - `routes.py` takes every coordinate from a pad position. After moving a part in
+    `netlist.py`, run `build.ps1` and read the DRC result. A corner that has no room left
+    for its 45° cut stops the run and names the corner's position.
+  - Reference designators that find no free spot by themselves have a fixed one in
+    `REF_SPOTS` (`gen_pcb.py`). Those go stale when the parts around them move.
+  - A pin tied to GND needs a pin type that may be driven (input or passive). With a
+    bidirectional pin, ERC warns about the power flag on that net.
+  - To look at the schematic PDF as an image: PyMuPDF (`import fitz`) is installed and
+    renders `render/adapter-v2_sch.pdf` to a PNG. Poppler is not installed.
 - **Firmware build:** Ninja once missed a changed `lin.h`; touch the sources to force a
   rebuild if a header change doesn't seem to take effect.
 - **JLCPCB rotations:** the placement file needed +270° for SOIC-8 and SOP-4 parts (and

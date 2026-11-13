@@ -5,15 +5,9 @@
 
 #define LIN_BAUD 19200
 
-// Waveshare RP2040-Zero. Order follows the TJA1021 pins so the PCB routes on one layer.
-#define PIN_CAR_RX  1   // <- U2 RXD, also UART0 RX
-#define PIN_CAR_SLP 2   // -> U2 SLP_N
-#define PIN_CAR_TX  3   // -> U2 TXD (car side, slave transceiver)
-#define PIN_BYPASS  4   // -> K1 LED; high = bypass open = adapter inserted
-#define PIN_WHL_RX  5   // <- U3 RXD
-#define PIN_WHL_SLP 6   // -> U3 SLP_N
-#define PIN_WHL_TX  7   // -> U3 TXD (wheel side, master transceiver)
+// Waveshare RP2040-Zero. The transceiver and relay pins depend on the hardware type: board.h.
 #define PIN_INJECT  8   // UART1 TX, read back by core1; must not be wired off-board
+#define PIN_HW_ID   14  // tied to GND on a hardware type B board, open on type A
 
 // The module's RGB LED (WS2812): one blue flash at start-up, one green when a computer
 // connects, one yellow when it disconnects, two green after a save.

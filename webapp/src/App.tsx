@@ -66,6 +66,11 @@ export function App() {
                 {t.app.version(s.build)}
               </Badge>
             )}
+            {s.link && s.hardware != null && (
+              <Badge variant="outline" size="lg" fontFamily="mono">
+                {t.app.hardware(s.hardware)}
+              </Badge>
+            )}
             <Spacer />
             <Flex gap="2" wrap="wrap">
               <Button size="sm" variant="outline" onClick={() => setFirmwareOpen(true)}>

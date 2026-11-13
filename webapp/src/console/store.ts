@@ -102,7 +102,7 @@ type Pending =
   | { kind: 'save' | 'defaults' | 'revert' }
   | { kind: 'on' | 'off' | 'module-defaults'; module: string };
 
-const NOT_MODULES = new Set(['firmware', 'mode', 'cpu', 'settings', 'carsim', 'error', 'sleep', 'commands', 'modules']);
+const NOT_MODULES = new Set(['firmware', 'hardware', 'mode', 'cpu', 'settings', 'carsim', 'error', 'sleep', 'commands', 'modules']);
 
 /** A restart the board announced: into another operation mode, or at another processor speed (MHz). */
 const CLEAR_ON_RECONNECT_KEY = 'log.clearOnReconnect';
@@ -126,6 +126,7 @@ class ConsoleStore {
   notice: Notice | null = null;
 
   build: number | null = null; // firmware build the board reports; null before build numbers
+  hardware: string | null = null; // hardware type (A, B) the firmware found; null on firmware that only knows type A
   mode: Mode | null = null;
   carsimState: string | null = null;
   cpu: number | null = null; // processor speed in MHz; null on firmware from before the `cpu` command
@@ -313,6 +314,7 @@ class ConsoleStore {
 
   private resetBoard() {
     this.build = null;
+    this.hardware = null;
     this.mode = null;
     this.carsimState = null;
     this.cpu = null;
@@ -410,6 +412,9 @@ class ConsoleStore {
     let m: RegExpMatchArray | null;
     if ((m = line.match(/^firmware: .*\bbuild (\d+)$/))) {
       this.build = Number(m[1]);
+      return '';
+    } else if ((m = line.match(/^hardware: (\w+)$/))) {
+      this.hardware = m[1];
       return '';
     } else if ((m = line.match(/^mode: (\w+)(?: saved| until power-off)?, restarting/))) {
       this.restarting = { mode: m[1] as Mode };

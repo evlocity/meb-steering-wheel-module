@@ -5,6 +5,13 @@ build, install and test two adapters. Prices and stock were checked on 4–8 Nov
 for delivery to the Netherlands; check them again before ordering. Design decisions are in
 [design-log.md](design-log.md).
 
+Everything here is about rev A. **Rev B** ([`hardware-v2/`](../hardware-v2/), README §3) has
+not been quoted or ordered. It uses the same parts, so the parts list and LCSC numbers below
+apply. The files to upload are `hardware-v2/fab/adapter-v2-gerbers.zip`,
+`hardware-v2/fab/jlcpcb-bom.csv` and `hardware-v2/fab/jlcpcb-cpl.csv`. The board is
+48.2 × 21.0 mm, and the placement check has to be done again: D4 and TVS1 are turned 180°
+compared with rev A.
+
 ## Status on 8 November 2026
 
 | Item | Status |

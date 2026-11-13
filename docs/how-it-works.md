@@ -137,7 +137,7 @@ switch) isn't used.
 | Ref | Part | What it does |
 |---|---|---|
 | **K1** | CPC1117N OptoMOS (solid-state relay) | A switch between LIN_CAR and LIN_WHL, with no moving parts. Inside, an LED shines on a light-sensitive switch. It is **normally closed**: with the LED off (board unpowered or not running), the two LIN halves are connected. When the firmware lights the LED, the switch opens and the board takes over. Rated 60 V. |
-| **R5** | 330 Ω resistor | Limits the current from the RP2040's pin GP4 into K1's LED to about 6 mA. |
+| **R5** | 330 Ω resistor | Limits the current from the RP2040's bypass pin into K1's LED to about 6 mA. |
 
 ### The brain
 
@@ -145,14 +145,17 @@ switch) isn't used.
 |---|---|---|
 | **U1** | Waveshare RP2040-Zero module | A small plug-in board with the RP2040 microcontroller (two processor cores), its own 3.3 V regulator, flash memory and a USB-C port. It is soldered onto the board on two 9-pin headers, gets 5 V from U4, and runs the firmware. USB-C is for logging and firmware updates. Only plug USB in directly with KL30 disconnected, or use the USB isolator. |
 
-RP2040 pins used:
+RP2040 pins used. The smaller rev B board (`hardware-v2/`) uses other pins than rev A, because
+its lines run under the module. The firmware checks GP14 at start-up to see which board it is
+on:
 
-| Pin | Connected to |
-|---|---|
-| GP1 / GP2 / GP3 | U2 RXD / SLP / TXD (car side) |
-| GP4 | K1's LED through R5 (bypass) |
-| GP5 / GP6 / GP7 | U3 RXD / SLP / TXD (wheel side) |
-| GP8 | Nothing. The firmware uses it internally to build the replacement lights message. |
+| Rev A | Rev B | Connected to |
+|---|---|---|
+| GP1 / GP2 / GP3 | GP1 / GP0 / GP29 | U2 RXD / SLP / TXD (car side) |
+| GP4 | GP28 | K1's LED through R5 (bypass) |
+| GP5 / GP6 / GP7 | GP27 / GP26 / GP15 | U3 RXD / SLP / TXD (wheel side) |
+| GP8 | GP8 | Nothing. The firmware uses it internally to build the replacement lights message. |
+| GP14 | GP14 | Rev A: nothing. Rev B: GND, which tells the firmware it is a rev B board. |
 
 The RXD lines need a pull-up resistor. The RP2040 has those built in, and the firmware
 switches them on, so there are none on the board.

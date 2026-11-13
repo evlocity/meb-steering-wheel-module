@@ -85,6 +85,7 @@ class DemoBoard {
   }
   private status() {
     this.out(`firmware: lin_light_bridge build ${DEMO_BUILD}`);
+    this.out('hardware: A');
     this.out(`mode: ${this.mode}` + (this.mode === 'carsim' ? ` (${this.carsimState})` : ''));
     this.out(`cpu: ${this.cpu} MHz`);
     this.out(this.moduleLine());

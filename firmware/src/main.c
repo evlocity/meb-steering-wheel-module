@@ -1,5 +1,6 @@
 #include <stdio.h>
 
+#include "board.h"
 #include "bridge.h"
 #include "bus.h"
 #include "carsim.h"
@@ -21,30 +22,30 @@ cpu_speed_t g_cpu;
 const uint8_t cpu_mhz[CPU_COUNT] = {48, 125};
 
 static void init_pins(void) {
-    const uint outs[] = {PIN_CAR_TX, PIN_WHL_TX, PIN_CAR_SLP, PIN_WHL_SLP, PIN_BYPASS};
+    const uint outs[] = {g_board.car_tx, g_board.whl_tx, g_board.car_slp, g_board.whl_slp, g_board.bypass};
     for (unsigned i = 0; i < count_of(outs); i++) {
         gpio_init(outs[i]);
-        gpio_put(outs[i], outs[i] != PIN_BYPASS);  // TXD recessive, transceivers awake, bypass closed
+        gpio_put(outs[i], outs[i] != g_board.bypass);  // TXD recessive, transceivers awake, bypass closed
         gpio_set_dir(outs[i], GPIO_OUT);
     }
-    gpio_set_drive_strength(PIN_BYPASS, GPIO_DRIVE_STRENGTH_12MA);  // ~6 mA into K1's LED via R5
-    gpio_init(PIN_WHL_RX);
-    gpio_set_dir(PIN_WHL_RX, GPIO_IN);
-    gpio_pull_up(PIN_WHL_RX);
+    gpio_set_drive_strength(g_board.bypass, GPIO_DRIVE_STRENGTH_12MA);  // ~6 mA into K1's LED via R5
+    gpio_init(g_board.whl_rx);
+    gpio_set_dir(g_board.whl_rx, GPIO_IN);
+    gpio_pull_up(g_board.whl_rx);
 }
 
 // As after any reset: core1 stopped, both TXD recessive, bypass closed (the buttons keep working).
 static void release_bus(void) {
     multicore_reset_core1();
-    gpio_put(PIN_CAR_TX, 1);
-    gpio_put(PIN_WHL_TX, 1);
-    gpio_put(PIN_BYPASS, 0);
+    gpio_put(g_board.car_tx, 1);
+    gpio_put(g_board.whl_tx, 1);
+    gpio_put(g_board.bypass, 0);
 }
 
 static bool bus_idle_for(uint32_t us) {
     uint32_t t0 = time_us_32();
     while (time_us_32() - t0 < us) {
-        if (!gpio_get(PIN_CAR_RX) || !gpio_get(PIN_WHL_RX)) return false;
+        if (!gpio_get(g_board.car_rx) || !gpio_get(g_board.whl_rx)) return false;
     }
     return true;
 }
@@ -54,7 +55,7 @@ static void start_bridge(void) {
         led_poll();
         watchdog_update();
     }
-    gpio_put(PIN_BYPASS, 1);
+    gpio_put(g_board.bypass, 1);
     for (int i = 0; i < 10; i++) {  // PhotoMOS needs a few ms to open
         sleep_ms(1);
         watchdog_update();
@@ -111,13 +112,13 @@ static void go_to_sleep(void) {
         watchdog_update();
     }
     printf("sleep: %s\n", bus_sleep_reason());
-    gpio_put(PIN_CAR_SLP, 0);
-    gpio_put(PIN_WHL_SLP, 0);
+    gpio_put(g_board.car_slp, 0);
+    gpio_put(g_board.whl_slp, 0);
 
     // INH now floats and the LDO drops our supply. Only reached when powered over USB,
     // so keep taking commands: that's how settings are changed without 12 V.
     sleep_ms(50);
-    while (gpio_get(PIN_CAR_RX) && gpio_get(PIN_WHL_RX)) {
+    while (gpio_get(g_board.car_rx) && gpio_get(g_board.whl_rx)) {
         console_poll();
         led_poll();
         watchdog_update();
@@ -126,6 +127,7 @@ static void go_to_sleep(void) {
 }
 
 int main(void) {
+    board_detect();
     settings_load();
     // Before the UARTs and USB start. The SDK starts at 125 MHz; 48 MHz comes from the USB
     // PLL, so the system PLL goes off. Every delay here uses the timer, not the clock speed.

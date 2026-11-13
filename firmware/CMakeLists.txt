@@ -20,6 +20,7 @@ message(STATUS "Firmware build ${FW_BUILD}")
 
 add_executable(lin_light_bridge
     src/main.c
+    src/board.c
     src/bridge.c
     src/bus.c
     src/carsim.c

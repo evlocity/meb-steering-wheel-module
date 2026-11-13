@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "board.h"
 #include "bridge.h"
 #include "config.h"
 #include "hardware/gpio.h"
@@ -125,8 +126,8 @@ void bus_init(void) {
     uart_init(CAR_UART, LIN_BAUD);
     uart_set_format(CAR_UART, 8, 1, UART_PARITY_NONE);
     uart_set_fifo_enabled(CAR_UART, false);  // one IRQ per byte: the PID must be caught within half a bit
-    gpio_set_function(PIN_CAR_RX, GPIO_FUNC_UART);
-    gpio_pull_up(PIN_CAR_RX);
+    gpio_set_function(g_board.car_rx, GPIO_FUNC_UART);
+    gpio_pull_up(g_board.car_rx);
     irq_set_exclusive_handler(UART0_IRQ, car_uart_irq);
     irq_set_priority(UART0_IRQ, 0);
     irq_set_enabled(UART0_IRQ, true);
@@ -176,7 +177,7 @@ void bus_stop(void) {
 void bus_wait_quiet(void) {
     uint32_t t0 = time_us_32(), quiet_since = t0;
     while (time_us_32() - t0 < 50000) {
-        if (g_block_c2w || !gpio_get(PIN_CAR_RX) || !gpio_get(PIN_WHL_RX)) quiet_since = time_us_32();
+        if (g_block_c2w || !gpio_get(g_board.car_rx) || !gpio_get(g_board.whl_rx)) quiet_since = time_us_32();
         else if (time_us_32() - quiet_since > 2 * BIT_US) return;
     }
 }
