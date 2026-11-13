@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Box, Button, Checkbox, Flex, Input } from '@chakra-ui/react';
+import { Box, Button, Checkbox, Flex, Input, Switch } from '@chakra-ui/react';
 import { Download, Eraser, Pause, Play, Send } from 'lucide-react';
 import { clock, exportText } from '../console/export';
 import { describeFrame } from '../console/lin';
@@ -146,6 +146,11 @@ export function LogCard() {
     if (!opts.paused) rebuild();
   }, [opts.eventsOnly, opts.filter, opts.paused, rebuild]);
 
+  // After a clear the view redraws from the store, which may already hold newer lines.
+  useEffect(() => {
+    if (s.logEpoch) rebuild();
+  }, [s.logEpoch, rebuild]);
+
   const set = (patch: Partial<ViewOpts>) => setOpts((o) => ({ ...o, ...patch }));
   const empty = s.log.length === 0;
 
@@ -162,6 +167,15 @@ export function LogCard() {
           <Checkbox.Control />
           <Checkbox.Label>{t.log.follow}</Checkbox.Label>
         </Checkbox.Root>
+        <Switch.Root
+          size="sm"
+          checked={s.clearOnReconnect}
+          onCheckedChange={(e) => s.setClearOnReconnect(e.checked)}
+        >
+          <Switch.HiddenInput />
+          <Switch.Control />
+          <Switch.Label>{t.log.clearOnReconnect}</Switch.Label>
+        </Switch.Root>
         <Input
           size="sm"
           flex="1"
@@ -177,10 +191,7 @@ export function LogCard() {
         <Button
           size="sm"
           variant="outline"
-          onClick={() => {
-            s.clearLog();
-            box.current?.replaceChildren();
-          }}
+          onClick={() => s.clearLog()}
         >
           <Eraser /> {t.log.clear}
         </Button>

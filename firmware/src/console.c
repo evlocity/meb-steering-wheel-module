@@ -5,6 +5,7 @@
 
 #include "bus.h"
 #include "carsim.h"
+#include "led.h"
 #include "hardware/clocks.h"
 #include "module.h"
 #include "pico/stdio_usb.h"
@@ -67,19 +68,17 @@ static void print_modules(void) {
 
 static void print_help(void) {
     printf("commands:\n"
-           "  status                       firmware build, mode, speed, modules, settings saved or not\n"
-           "  modules                      every module: on (loaded) or off, the frames it touches\n"
-           "  mode normal|passive|carsim   operation mode; saves the settings and restarts\n"
-           "                               (carsim is never saved: it lasts until power-off)\n"
-           "  cpu 48|125                   processor speed in MHz; saves the settings and restarts\n"
-           "                               (48 keeps the 5 V regulator cooler)\n"
-           "  save                         keep the current settings in flash\n"
-           "  revert                       undo unsaved changes (back to the settings in flash)\n"
-           "  defaults                     every module back to its defaults\n"
-           "  <module>                     its settings and what they do\n"
-           "  <module> on|off              load or unload a module (off: it does nothing)\n"
-           "  <module> defaults            its settings back to the defaults (on/off stays)\n"
-           "  <module> <setting> <value>   change a setting (live; save keeps it)\n"
+           "  status                       shows adapter info such as firmware build, mode, speed, modules\n"
+           "  modules                      lists all modules\n"
+           "  mode normal|passive|carsim   changes operation mode (restarts the board, without saving)\n"
+           "  cpu 48|125                   changes processor speed (saves it and restarts the board)\n"
+           "  save                         write settings to flash\n"
+           "  revert                       undo unsaved changes (restores settings stored in flash)\n"
+           "  defaults                     reset all modules to their defaults (saves and restarts the board)\n"
+           "  <module>                     lists module info\n"
+           "  <module> on|off              loads/unloads a module\n"
+           "  <module> defaults            resets module settings to its defaults\n"
+           "  <module> <setting> <value>   changes a setting (without saving it)\n"
            "modules:\n");
     for (unsigned i = 0; i < module_count; i++) printf("  %-8s %s\n", modules[i]->name, modules[i]->summary);
 }
@@ -155,7 +154,8 @@ static void run_command(char *line) {
     } else if (strcmp(word[0], "help") == 0) {
         print_help();
     } else if (strcmp(word[0], "save") == 0) {
-        bool ok = settings_save(g_mode);
+        bool ok = settings_save();
+        led_saved(ok);
         printf("settings: %s\n", ok ? "saved" : "save failed");
     } else if (strcmp(word[0], "modules") == 0 && n == 1) {
         print_modules();
@@ -164,10 +164,7 @@ static void run_command(char *line) {
         modules_sync();
         print_status();
     } else if (strcmp(word[0], "defaults") == 0) {
-        settings_defaults();
-        modules_sync();
-        settings_changed();
-        print_status();
+        system_save_defaults();
     } else if (strcmp(word[0], "mode") == 0 && n == 2) {
         for (int m = 0; m < MODE_COUNT; m++) {
             if (strcmp(word[1], mode_names[m]) != 0) continue;
@@ -191,12 +188,14 @@ void console_poll(void) {
     static unsigned len;
 
     if (!stdio_usb_connected()) {
+        if (connected) led_disconnected();
         connected = false;
         bus_drop_log();
         return;
     }
     if (!connected) {
         connected = true;
+        led_connected();
         print_status();
     }
     bus_print_log();

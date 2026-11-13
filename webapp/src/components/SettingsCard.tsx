@@ -6,21 +6,23 @@ import { useConsole } from '../useConsole';
 import { Panel } from './Panel';
 import { t } from '../i18n';
 
+const DEFAULT_CPU = 48; // what the firmware runs at without a saved speed
+
+const known = (mhz: number | null) => (mhz != null && CPU_SPEEDS.includes(mhz) ? mhz : DEFAULT_CPU);
+
 export function SettingsCard() {
   const s = useConsole();
-  const [cpu, setCpu] = useState<number | null>(s.cpu);
+  const [cpu, setCpu] = useState(known(s.cpu));
   const [confirmOpen, setConfirmOpen] = useState(false);
   const canSave = !!s.link && !!s.mode && !s.restarting && s.cpu != null;
   const toCpu = s.restarting && 'cpu' in s.restarting ? s.restarting.cpu : null;
   // The status block ends with the settings line: no cpu line by then means older firmware.
   const noCpu = !!s.link && s.settingsSaved !== null && s.cpu == null;
-  const changed = cpu != null && cpu !== s.cpu;
+  const changed = cpu !== s.cpu;
 
-  useEffect(() => setCpu(s.cpu), [s.cpu]);
+  useEffect(() => setCpu(known(s.cpu)), [s.cpu]);
 
-  const save = () => {
-    if (cpu != null) void s.send('cpu ' + cpu);
-  };
+  const save = () => void s.send('cpu ' + cpu);
 
   return (
     <Panel title={t.settings.title}>
@@ -31,34 +33,33 @@ export function SettingsCard() {
             {noCpu ? t.cpu.notSupported : t.cpu.hint}
           </Text>
         </Box>
-        <NativeSelect.Root size="sm" width="36" disabled={!canSave}>
-          <NativeSelect.Field
-            aria-label={t.cpu.title}
-            value={cpu ?? ''}
-            onChange={(e) => setCpu(Number(e.currentTarget.value))}
+        <Flex gap="2" align="center">
+          <NativeSelect.Root size="sm" width="32" disabled={!canSave}>
+            <NativeSelect.Field
+              aria-label={t.cpu.title}
+              value={cpu}
+              onChange={(e) => setCpu(Number(e.currentTarget.value))}
+            >
+              {CPU_SPEEDS.map((mhz) => (
+                <option key={mhz} value={mhz}>
+                  {t.cpu.option(mhz)}
+                </option>
+              ))}
+            </NativeSelect.Field>
+            <NativeSelect.Indicator />
+          </NativeSelect.Root>
+          <Button
+            size="sm"
+            colorPalette={changed && canSave ? 'orange' : 'gray'}
+            variant={changed && canSave ? 'solid' : 'outline'}
+            disabled={!canSave || !changed}
+            loading={toCpu != null}
+            loadingText={t.settings.restarting}
+            onClick={() => (cpu === DEFAULT_CPU ? save() : setConfirmOpen(true))}
           >
-            {cpu == null && <option value="">–</option>}
-            {CPU_SPEEDS.map((mhz) => (
-              <option key={mhz} value={mhz}>
-                {t.cpu.option(mhz)}
-              </option>
-            ))}
-          </NativeSelect.Field>
-          <NativeSelect.Indicator />
-        </NativeSelect.Root>
-      </Flex>
-      <Flex justify="flex-end" mt="4">
-        <Button
-          size="sm"
-          colorPalette={changed ? 'orange' : 'gray'}
-          variant={changed ? 'solid' : 'outline'}
-          disabled={!canSave || !changed}
-          loading={toCpu != null}
-          loadingText={t.settings.restarting}
-          onClick={() => (cpu === 48 ? save() : setConfirmOpen(true))}
-        >
-          <Save /> {t.settings.save}
-        </Button>
+            <Save /> {t.cpu.save}
+          </Button>
+        </Flex>
       </Flex>
 
       <Dialog.Root
@@ -74,12 +75,12 @@ export function SettingsCard() {
           <Dialog.Positioner>
             <Dialog.Content>
               <Dialog.Header>
-                <Dialog.Title>{t.cpu.confirmTitle(cpu ?? 0)}</Dialog.Title>
+                <Dialog.Title>{t.cpu.confirmTitle(cpu)}</Dialog.Title>
               </Dialog.Header>
               <Dialog.Body>
-                <Text>{t.cpu.descriptions[cpu ?? 0] ?? ''}</Text>
+                <Text>{t.cpu.descriptions[cpu] ?? ''}</Text>
                 <Text mt="3" color="fg.muted" textStyle="sm" fontStyle="italic">
-                  {t.modeCard.confirmNote}
+                  {t.cpu.confirmNote}
                 </Text>
               </Dialog.Body>
               <Dialog.Footer>
@@ -93,7 +94,7 @@ export function SettingsCard() {
                     setConfirmOpen(false);
                   }}
                 >
-                  {t.settings.save}
+                  {t.cpu.save}
                 </Button>
               </Dialog.Footer>
               <Dialog.CloseTrigger asChild>

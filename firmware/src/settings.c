@@ -18,6 +18,7 @@
 // use this key. Firmware from before this record skips it as an unknown module.
 #define SYSTEM_KEY      0xF0
 #define SYSTEM_VERSION  1
+#define CARRY_MAGIC     0x59525243u  // "CRRY"
 
 // Header, then the system record and one record per module: key, version, on, size,
 // settings bytes.
@@ -29,9 +30,19 @@ typedef struct {
     uint32_t crc;  // CRC-32 of those records
 } header_t;
 
+// The live settings across a restart, in RAM that start-up doesn't clear and a power-off
+// loses. Same layout as in flash, but the mode may be car sim.
+typedef struct {
+    uint32_t magic;
+    bool unsaved;
+    uint8_t data[SETTINGS_MAX];
+} carry_t;
+static carry_t __uninitialized_ram(carry);
+
 static uint8_t buf[SETTINGS_MAX];
-static bool unsaved;
+static bool unsaved;                 // module changes since the last save or load
 static operation_mode_t saved_mode;  // the mode in flash, never car sim
+static cpu_speed_t saved_cpu;        // the speed in flash
 
 static uint32_t crc32(const uint8_t *p, unsigned n) {
     uint32_t c = 0xFFFFFFFFu;
@@ -50,19 +61,15 @@ void settings_defaults(void) {
     }
 }
 
-void settings_load(void) {
-    settings_defaults();
-    g_mode = saved_mode = MODE_NORMAL;
-    g_cpu = CPU_48MHZ;
-
-    const uint8_t *flash = (const uint8_t *)(XIP_BASE + SETTINGS_OFFSET);
+// Applies a stored image to g_mode, g_cpu and the modules; false if it isn't valid.
+static bool parse(const uint8_t *image, bool allow_carsim) {
     header_t h;
-    memcpy(&h, flash, sizeof h);
-    if (h.magic != SETTINGS_MAGIC || h.format != SETTINGS_FORMAT || h.len > SETTINGS_MAX - sizeof h) return;
-    const uint8_t *rec = flash + sizeof h, *end = rec + h.len;
-    if (crc32(rec, h.len) != h.crc) return;
+    memcpy(&h, image, sizeof h);
+    if (h.magic != SETTINGS_MAGIC || h.format != SETTINGS_FORMAT || h.len > SETTINGS_MAX - sizeof h) return false;
+    const uint8_t *rec = image + sizeof h, *end = rec + h.len;
+    if (crc32(rec, h.len) != h.crc) return false;
 
-    if (h.mode < MODE_COUNT && h.mode != MODE_CARSIM) g_mode = saved_mode = (operation_mode_t)h.mode;
+    if (h.mode < MODE_COUNT && (allow_carsim || h.mode != MODE_CARSIM)) g_mode = (operation_mode_t)h.mode;
     while (end - rec >= 4 && end - rec >= 4 + rec[3]) {
         uint8_t key = rec[0], version = rec[1], on = rec[2], size = rec[3];
         if (key == SYSTEM_KEY && version == SYSTEM_VERSION && size == 1) {
@@ -78,20 +85,22 @@ void settings_load(void) {
         }
         rec += 4 + size;
     }
+    return true;
 }
 
-bool settings_save(operation_mode_t mode) {
-    if (mode == MODE_CARSIM) mode = saved_mode;
+// Builds the image of the module settings with this mode and speed in buf; returns its
+// length, 0 if too big.
+static unsigned build(operation_mode_t mode, cpu_speed_t cpu) {
     memset(buf, 0xFF, sizeof buf);
     unsigned len = sizeof(header_t);
     buf[len++] = SYSTEM_KEY;
     buf[len++] = SYSTEM_VERSION;
     buf[len++] = 0;  // on/off: unused
     buf[len++] = 1;
-    buf[len++] = cpu_mhz[g_cpu];
+    buf[len++] = cpu_mhz[cpu];
     for (unsigned i = 0; i < module_count; i++) {
         const module_t *m = modules[i];
-        if (len + 4 + m->settings_size > SETTINGS_MAX) return false;
+        if (len + 4 + m->settings_size > SETTINGS_MAX) return 0;
         buf[len++] = m->key;
         buf[len++] = m->version;
         buf[len++] = module_on[i];
@@ -102,6 +111,38 @@ bool settings_save(operation_mode_t mode) {
     const header_t h = {SETTINGS_MAGIC, SETTINGS_FORMAT, (uint8_t)mode, (uint16_t)(len - sizeof(header_t)),
                         crc32(buf + sizeof(header_t), len - sizeof(header_t))};
     memcpy(buf, &h, sizeof h);
+    return len;
+}
+
+static void load_flash(void) {
+    settings_defaults();
+    g_mode = MODE_NORMAL;
+    g_cpu = CPU_48MHZ;
+    parse((const uint8_t *)(XIP_BASE + SETTINGS_OFFSET), false);
+    saved_mode = g_mode;
+    saved_cpu = g_cpu;
+    unsaved = false;
+}
+
+void settings_load(void) {
+    load_flash();
+    // Taken once: a crash afterwards restarts from flash.
+    if (carry.magic == CARRY_MAGIC && parse(carry.data, true)) unsaved = carry.unsaved;
+    carry.magic = 0;
+}
+
+void settings_carry(void) {
+    unsigned len = build(g_mode, g_cpu);
+    if (!len) return;
+    memcpy(carry.data, buf, len);
+    carry.unsaved = unsaved;
+    carry.magic = CARRY_MAGIC;
+}
+
+// Writes the live module settings with this mode and speed.
+static bool write_flash(operation_mode_t mode, cpu_speed_t cpu) {
+    unsigned len = build(mode, cpu);
+    if (!len) return false;
     unsigned prog_len = (len + FLASH_PAGE_SIZE - 1) / FLASH_PAGE_SIZE * FLASH_PAGE_SIZE;
 
     // Core1 runs from RAM only (bridge or carsim driver), so it keeps going while the flash
@@ -117,20 +158,50 @@ bool settings_save(operation_mode_t mode) {
     watchdog_enable(WATCHDOG_MS, true);
 
     bool ok = memcmp((const void *)(XIP_BASE + SETTINGS_OFFSET), buf, len) == 0;
-    if (ok) saved_mode = mode;
-    if (ok && (mode == g_mode || g_mode == MODE_CARSIM)) unsaved = false;
+    if (ok) {
+        saved_mode = mode;
+        saved_cpu = cpu;
+    }
+    return ok;
+}
+
+bool settings_save(void) {
+    bool ok = write_flash(g_mode == MODE_CARSIM ? saved_mode : g_mode, g_cpu);
+    if (ok) unsaved = false;
+    return ok;
+}
+
+bool settings_save_cpu(cpu_speed_t cpu) {
+    // Flash keeps what it holds apart from the speed; the live settings are set aside and back.
+    cpu_speed_t live_cpu = g_cpu;
+    settings_carry();
+    load_flash();
+    bool ok = write_flash(saved_mode, cpu);
+    parse(carry.data, true);
+    unsaved = carry.unsaved;
+    carry.magic = 0;
+    g_cpu = ok ? cpu : live_cpu;
+    return ok;
+}
+
+bool settings_save_defaults(void) {
+    settings_defaults();
+    bool ok = write_flash(saved_mode, saved_cpu);  // the stored mode and speed stay
+    unsaved = !ok;
     return ok;
 }
 
 void settings_revert(void) {
     operation_mode_t mode = g_mode;  // mode and speed are fixed for this run
     cpu_speed_t cpu = g_cpu;
-    settings_load();
+    load_flash();
     g_mode = mode;
     g_cpu = cpu;
-    unsaved = false;
 }
 
 void settings_changed(void) { unsaved = true; }
 
-bool settings_unsaved(void) { return unsaved; }
+bool settings_unsaved(void) {
+    bool mode_differs = g_mode != MODE_CARSIM && g_mode != saved_mode;
+    return unsaved || mode_differs || g_cpu != saved_cpu;
+}

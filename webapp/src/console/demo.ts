@@ -28,7 +28,9 @@ class DemoBoard {
   private cpu = 48; // MHz, as on a blank board
   private live: LightSettings = { ...LIGHT_DEFAULTS };
   private saved: LightSettings = { ...LIGHT_DEFAULTS };
-  private unsaved = false;
+  private unsaved = false; // module changes; mode and speed are compared with the saved ones
+  private savedMode: Mode = 'normal';
+  private savedCpu = 48;
   private carsimState = 'listening';
   private timers: number[] = [];
   private link: Link | null = null;
@@ -86,23 +88,23 @@ class DemoBoard {
     this.out(`mode: ${this.mode}` + (this.mode === 'carsim' ? ` (${this.carsimState})` : ''));
     this.out(`cpu: ${this.cpu} MHz`);
     this.out(this.moduleLine());
-    this.out(`settings: ${this.unsaved ? 'not saved' : 'saved'}`);
+    const notSaved =
+      this.unsaved || (this.mode !== 'carsim' && this.mode !== this.savedMode) || this.cpu !== this.savedCpu;
+    this.out(`settings: ${notSaved ? 'not saved' : 'saved'}`);
   }
   private help() {
     this.out('commands:');
-    this.out('  status                       firmware build, mode, speed, modules, settings saved or not');
-    this.out('  modules                      every module: on (loaded) or off, the frames it touches');
-    this.out('  mode normal|passive|carsim   operation mode; saves the settings and restarts');
-    this.out('                               (carsim is never saved: it lasts until power-off)');
-    this.out('  cpu 48|125                   processor speed in MHz; saves the settings and restarts');
-    this.out('                               (48 keeps the 5 V regulator cooler)');
-    this.out('  save                         keep the current settings in flash');
-    this.out('  revert                       undo unsaved changes (back to the settings in flash)');
-    this.out('  defaults                     every module back to its defaults');
-    this.out('  <module>                     its settings and what they do');
-    this.out('  <module> on|off              load or unload a module (off: it does nothing)');
-    this.out('  <module> defaults            its settings back to the defaults (on/off stays)');
-    this.out('  <module> <setting> <value>   change a setting (live; save keeps it)');
+    this.out('  status                       shows adapter info such as firmware build, mode, speed, modules');
+    this.out('  modules                      lists all modules');
+    this.out('  mode normal|passive|carsim   changes operation mode (restarts the board, without saving)');
+    this.out('  cpu 48|125                   changes processor speed (saves it and restarts the board)');
+    this.out('  save                         write settings to flash');
+    this.out('  revert                       undo unsaved changes (restores settings stored in flash)');
+    this.out('  defaults                     reset all modules to their defaults (saves and restarts the board)');
+    this.out('  <module>                     lists module info');
+    this.out('  <module> on|off              loads/unloads a module');
+    this.out('  <module> defaults            resets module settings to its defaults');
+    this.out('  <module> <setting> <value>   changes a setting (without saving it)');
     this.out('modules:');
     this.out("  backlight MQB format");
   }
@@ -252,21 +254,25 @@ class DemoBoard {
       else if (w[0] === 'save') {
         this.saved = { ...this.live };
         this.unsaved = false;
+        if (this.mode !== 'carsim') this.savedMode = this.mode;
+        this.savedCpu = this.cpu;
         this.out('settings: saved');
       } else if (w[0] === 'revert') {
         this.live = { ...this.saved, carlevel: this.live.carlevel, carframe: this.live.carframe };
         this.unsaved = false;
         this.status();
       } else if (w[0] === 'defaults') {
-        this.live = { ...LIGHT_DEFAULTS };
-        this.unsaved = true;
-        this.status();
+        this.restart('defaults: saved, restarting', () => {
+          this.live = { ...LIGHT_DEFAULTS };
+          this.saved = { ...LIGHT_DEFAULTS };
+          this.unsaved = false;
+        });
       } else if (w[0] === 'mode' && w.length === 2) {
         if (!['normal', 'passive', 'carsim'].includes(w[1])) this.out('error: mode is normal, passive or carsim');
         else if (w[1] === this.mode) this.out(`mode: already ${w[1]}`);
         else {
           const mode = w[1] as Mode;
-          this.restart(mode === 'carsim' ? `mode: ${mode} until power-off, restarting` : `mode: ${mode} saved, restarting`, () => {
+          this.restart(mode === 'carsim' ? `mode: ${mode} until power-off, restarting` : `mode: ${mode}, restarting`, () => {
             this.mode = mode;
           });
         }
@@ -278,6 +284,7 @@ class DemoBoard {
         else {
           this.restart(`cpu: ${mhz} MHz saved, restarting`, () => {
             this.cpu = mhz;
+            this.savedCpu = mhz; // only the speed is saved
           });
         }
       } else if (w[0] === 'backlight') {
@@ -306,9 +313,7 @@ class DemoBoard {
 
   private restart(announce: string, change: () => void) {
     this.out(announce);
-    this.saved = { ...this.live };
-    this.unsaved = false;
-    change();
+    change(); // anything not saved carries over
     // carsim settings are RAM-only on the board: back to their defaults after the restart
     this.live.carlevel = LIGHT_DEFAULTS.carlevel;
     this.live.carframe = LIGHT_DEFAULTS.carframe;
@@ -322,3 +327,6 @@ class DemoBoard {
 }
 
 export const demo = new DemoBoard();
+// A hot update would leave the open link on the old module's state: reload the page instead.
+if (import.meta.hot) import.meta.hot.accept(() => window.location.reload());
+

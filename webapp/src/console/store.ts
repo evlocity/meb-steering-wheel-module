@@ -105,7 +105,17 @@ type Pending =
 const NOT_MODULES = new Set(['firmware', 'mode', 'cpu', 'settings', 'carsim', 'error', 'sleep', 'commands', 'modules']);
 
 /** A restart the board announced: into another operation mode, or at another processor speed (MHz). */
-export type Restart = { mode: Mode } | { cpu: number };
+const CLEAR_ON_RECONNECT_KEY = 'log.clearOnReconnect';
+
+function readFlag(key: string) {
+  try {
+    return localStorage.getItem(key) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export type Restart = { mode: Mode } | { cpu: number } | { defaults: true };
 
 class ConsoleStore {
   link: Link | null = null;
@@ -138,6 +148,8 @@ class ConsoleStore {
 
   log: LogEntry[] = [];
   logTrimmed = 0;
+  logEpoch = 0; // bumped by clearLog, so the log view redraws
+  clearOnReconnect = readFlag(CLEAR_ON_RECONNECT_KEY);
 
   version = 0;
   private held0E = 0;
@@ -238,6 +250,7 @@ class ConsoleStore {
     this.link = link;
     this.connectedAt = Date.now();
     this.resetBoard();
+    if (this.clearOnReconnect) this.clearLog();
     if (!this.updating) this.notice = null;
     this.addLog(link.kind === 'demo' ? t.log.demoConnected : t.log.connected, 'event');
     this.changed();
@@ -331,8 +344,8 @@ class ConsoleStore {
     if (this.introSent || !this.link) return;
     this.introSent = true;
     const link = this.link;
+    // Each module's own command gives its summary and settings help; `help` isn't needed.
     void (async () => {
-      await this.send('help');
       for (const name of this.modules.keys()) {
         if (this.link !== link) return;
         await this.send(name);
@@ -358,6 +371,17 @@ class ConsoleStore {
     this.log = [];
     this.logTrimmed = 0;
     this.pendingLog = [];
+    this.logEpoch++;
+    this.changed();
+  }
+
+  setClearOnReconnect(on: boolean) {
+    this.clearOnReconnect = on;
+    try {
+      localStorage.setItem(CLEAR_ON_RECONNECT_KEY, on ? '1' : '0');
+    } catch {
+      // storage blocked: the choice lasts for this page only
+    }
     this.changed();
   }
 
@@ -387,11 +411,16 @@ class ConsoleStore {
     if ((m = line.match(/^firmware: .*\bbuild (\d+)$/))) {
       this.build = Number(m[1]);
       return '';
-    } else if ((m = line.match(/^mode: (\w+) (?:saved|until power-off), restarting/))) {
+    } else if ((m = line.match(/^mode: (\w+)(?: saved| until power-off)?, restarting/))) {
       this.restarting = { mode: m[1] as Mode };
       this.setNotice({ status: 'info', text: t.notices.restarting });
-    } else if ((m = line.match(/^cpu: (\d+) MHz saved, restarting/))) {
+    } else if ((m = line.match(/^cpu: (\d+) MHz(?: saved)?, restarting/))) {
       this.restarting = { cpu: Number(m[1]) };
+      this.setNotice({ status: 'info', text: t.notices.restarting });
+    } else if ((m = line.match(/^defaults: (saved, )?restarting/))) {
+      if (this.pending?.kind === 'defaults') this.pending = null;
+      if (m[1]) this.toast('success', t.toasts.allDefaults);
+      this.restarting = { defaults: true };
       this.setNotice({ status: 'info', text: t.notices.restarting });
     } else if ((m = line.match(/^cpu: (?:already )?(\d+) MHz$/))) {
       this.cpu = Number(m[1]);
@@ -417,7 +446,7 @@ class ConsoleStore {
       }
       if (p?.kind === 'save' && m[1] === 'saved') this.toast('success', t.toasts.saved);
       if (p?.kind === 'defaults') this.toast('success', t.toasts.allDefaults);
-      if (p?.kind === 'revert' && m[1] === 'saved') this.toast('success', t.toasts.reverted);
+      if (p?.kind === 'revert') this.toast('success', t.toasts.reverted);
       this.settingsSaved = m[1] === 'saved';
       setTimeout(() => this.sendIntro(), 0); // the status block ends with this line; log it first
     } else if ((m = line.match(/^carsim: (.*)$/))) {
@@ -622,4 +651,7 @@ class ConsoleStore {
 }
 
 export const store = new ConsoleStore();
+// A hot update would leave the open link on the old module's state: reload the page instead.
+if (import.meta.hot) import.meta.hot.accept(() => window.location.reload());
+
 export type { ConsoleStore };

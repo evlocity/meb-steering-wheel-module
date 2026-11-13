@@ -376,6 +376,7 @@ Swapping the original harness back restores stock.
 | [`src/carsim.c`](firmware/src/carsim.c) | Operation mode carsim: master schedule and the guard. |
 | [`src/settings.c`](firmware/src/settings.c) | Operation mode, processor speed and module settings in flash. |
 | [`src/console.c`](firmware/src/console.c) | USB commands and status. |
+| [`src/led.c`](firmware/src/led.c) | The module's RGB LED: flashes at start-up, on connect and after a save. |
 | [`src/module.h`](firmware/src/module.h), [`src/modules.c`](firmware/src/modules.c) | Module interface and the list of modules. |
 | [`src/modules/backlight.c`](firmware/src/modules/backlight.c) | Backlight module: the `0x0D` rewrite. |
 
@@ -398,6 +399,17 @@ plugging in USB, or with the console app's **Firmware update** (below).
 Raise it by one for every new firmware version; the next build picks it up. The board
 prints it first in `status` (`firmware: lin_light_bridge build 1`), and `picotool info`
 shows it as the program version.
+
+**LED:** the RP2040-Zero's RGB LED (a WS2812 on GP16) flashes **blue once** at every
+start-up, so a restart or a watchdog reset shows, **green once** when a computer connects
+(a program, such as the console app, opens the USB serial port), **yellow once** when it
+disconnects again, and **green twice** after a `save` (**red five times** if the save
+failed). During a firmware update from the console app the LED should stay yellow while the
+board is in update mode: the app's disconnect starts the yellow flash, the board jumps into
+the bootloader before it ends, and the LED holds its colour until the new firmware's blue
+start-up flash. It runs on a PIO state machine, so it never holds up
+the bus timing, and it is dimmed (`LED_LEVEL` in `config.h`). If the green flashes show red,
+the module's LED takes RGB instead of GRB order: set `LED_SWAP_RG` to 1.
 
 USB serial log (any terminal). There's one line per frame seen on the car side: PID,
 data, checksum. A slave's response shows up here too because it is mirrored onto
@@ -429,7 +441,8 @@ U4 has roughly 40 % less heat to get rid of (an estimate, see
 [`docs/design-log.md`](docs/design-log.md) §17 and §18). The adapter works the same at
 either speed: every delay comes from the microsecond timer, not from the clock, and the
 bridge loop stays far below a bit time. Like the operation mode, the speed is fixed for a
-run: changing it saves the settings and restarts the board.
+run: `cpu` saves only the new speed to flash (the stored mode and module settings stay as
+they are; other unsaved changes carry over) and restarts the board.
 
 Each feature is a **module** that can be switched on and off and has its own settings.
 What a module does depends on the operation mode: in `normal` it replaces the frames it owns
@@ -461,22 +474,23 @@ Commands, in the same USB terminal:
 | `status` | Firmware build, operation mode, processor speed, every module with its settings, and whether they're saved. Also printed whenever a terminal connects. |
 | `help` | All commands and modules. |
 | `modules` | Every module: on (loaded) or off, the frame IDs it touches, and what it does. |
-| `mode normal\|passive\|carsim` | Saves everything and restarts in that operation mode (`mode: … saved, restarting`). `carsim` saves the module settings but not the mode (`mode: carsim until power-off, restarting`). |
-| `cpu 48\|125` | Processor speed in MHz. Saves everything and restarts at that speed (`cpu: 48 MHz saved, restarting`), in the same operation mode. `cpu` alone prints the current speed. |
+| `mode normal\|passive\|carsim` | Restarts in that operation mode (`mode: normal, restarting`; `mode: carsim until power-off, restarting`). Nothing is written to flash: `save` keeps the new mode, otherwise the next power-up starts in the saved one. |
+| `cpu 48\|125` | Processor speed in MHz. Saves only the speed to flash and restarts at it (`cpu: 48 MHz saved, restarting`), in the same operation mode; other unsaved changes carry over. `cpu` alone prints the current speed. |
 | `backlight` | The module's settings and what they do. |
 | `backlight on\|off` | Load or unload the module. |
 | `backlight min 10` | Change a setting (only while the module is on). |
 | `backlight defaults` | That module's settings back to its defaults; on/off stays. |
-| `save` | Keep the current settings in flash. No restart. |
-| `revert` | Undo unsaved changes: every module back to the settings in flash. |
-| `defaults` | Every module back to its defaults (`save` to keep that). |
+| `save` | Keep the current settings, operation mode (not carsim) and processor speed in flash. No restart. The only command that writes flash. |
+| `revert` | Undo unsaved module changes: every module back to the settings in flash. The operation mode and speed stay as they are for this run. |
+| `defaults` | Every module back to its defaults, saved to flash (the stored mode and speed stay), then a restart (`defaults: saved, restarting`). |
 
 Module changes apply immediately, so values like `backlight min` can be tried out live, and
-only stick after `save`. A save pauses the car-side receiver for about 50 ms (the flash
+only stick after `save`. The same goes for a mode or speed change: `status` shows
+`settings: not saved` until `save`. A save pauses the car-side receiver for about 50 ms (the flash
 erase), so a frame that passes then goes to the wheel unchanged. Example status:
 
 ```
-firmware: lin_light_bridge build 3
+firmware: lin_light_bridge build 7
 mode: normal
 cpu: 48 MHz
 backlight: on mode=follow min=0 level=100 carlevel=steps carframe=mqb
@@ -488,9 +502,15 @@ firmware updates (a UF2 only rewrites the blocks it contains). The processor spe
 record of its own there (firmware before build 3 skips it), and each module has its own
 record with a version number. If a firmware update changes a module's settings, that
 module starts from its defaults. Commands also work with USB power only (no 12 V): the
-board then sits in its sleep wait, which still takes commands. Carsim is never stored:
-the board keeps it across its own restarts (it carries it in a watchdog scratch register),
-but every power-up starts in the saved `normal` or `passive` mode.
+board then sits in its sleep wait, which still takes commands.
+
+A restart (mode change, waking from sleep) doesn't write flash: the board carries
+its live settings, mode and speed over in a block of RAM that start-up leaves alone and a
+power-off loses, and reads it back once at start-up (a crash afterwards starts from flash).
+So unsaved changes survive a restart but not a power-off. Carsim is never stored: every
+power-up starts in the saved `normal` or `passive` mode. Firmware before build 4 saved all
+settings on every mode or speed change; before build 7 `cpu` saved nothing and `defaults`
+didn't save or restart.
 
 To add a module: write `src/modules/<name>.c` with a `module_t` (see
 [`module.h`](firmware/src/module.h)), give it an unused `key`, and list it in
@@ -533,13 +553,14 @@ list it in `webapp/src/i18n/index.ts`; the browser's language picks it. Text the
 Open the page, click **Connect** and pick the RP2040 in the browser's list. The
 page shows:
 
-* the operation mode, with buttons to switch it (each switch asks first, since it saves and
-  restarts). Carsim always gets a red danger dialog instead: it is never allowed with the
+* the operation mode, with buttons to switch it (each switch asks first, since it
+  restarts; **Save to flash** keeps the new mode). Carsim always gets a red danger dialog instead: it is never allowed with the
   board in the car, both "not installed in the car" and "will switch back before
   installing" have to be ticked, and the switch stays blocked while frames show another
   LIN master is active on the bus;
-* **Adapter settings** below it: **Processor speed** is a 48/125 MHz dropdown with a
-  **Save settings** button that restarts the board (125 MHz asks first). On firmware before
+* **Adapter settings** below it: **Processor speed** is a 48/125 MHz dropdown (48 MHz until
+  the board reports its speed) with its own **Save and restart** button, which saves only
+  the speed and restarts the board (125 MHz asks first). On firmware before
   build 3 it is greyed out with a note to update;
 * every module as its own card with an **Active**/**Inactive** switch (green when on,
   red when off) and a reload button, and

@@ -157,3 +157,6 @@ export function initSerial() {
     });
   });
 }
+
+// A hot update would leave the open link on the old module's state: reload the page instead.
+if (import.meta.hot) import.meta.hot.accept(() => window.location.reload());

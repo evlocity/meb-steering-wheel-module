@@ -556,6 +556,44 @@ mode section.**
   afterwards). **Not run on a real board yet:** on the first one, check that `status`
   shows `cpu: 48 MHz`, and do the scope checks of bring-up step 2 at 48 MHz.
 
+## 19. LED flashes at start-up and on save (13 Nov)
+
+Request: flash the RP2040's LED at boot and after a save.
+
+- **The LED:** the RP2040-Zero has no plain LED, only a WS2812 RGB LED on GP16. It needs an
+  800 kHz serial stream with sub-µs timing.
+- **Driver on PIO** ([`led.c`](../firmware/src/led.c)): the Pico SDK's 4-instruction ws2812
+  program on `pio0`. Bit-banging it would mean masking interrupts for about 30 µs per
+  update, longer than the car-side UART interrupt may wait (half a LIN bit, 26 µs). There is
+  no `pioasm` on this machine, so the program is built with the SDK's `pio_encode_*`
+  functions; the compiler folds them into the same four words `pioasm` gives (`6221 1123
+  1400 a442`, checked in the disassembly). The bit clock is derived from `clk_sys` after the
+  speed setting is applied, so it is right at 48 and 125 MHz.
+- **Patterns:** blue once at start-up (300 ms; any restart, including a watchdog reset),
+  green twice after `save`, red five times if the save failed. Flashes run from the main
+  loop without blocking; the sleep wait keeps them going when the board runs on USB power
+  only. Dimmed to 40/255 per colour (`LED_LEVEL`).
+- **Colour order:** some RP2040-Zero batches are said to take RGB instead of GRB, which swaps
+  red and green; `LED_SWAP_RG` in `config.h` fixes that. Start-up uses blue so it looks the
+  same either way.
+- **Firmware build 4** (the number was already raised for the uncommitted changes before
+  this). Builds without warnings, also with `-Wall -Wextra`.
+- **Build 5, after testing build 4 on a board:** the start-up flash didn't show.
+  `led_init()` sent "off" and `led_boot()` sent blue a few µs later, so both frames
+  ran together as one 48-bit stream: a WS2812 latches only after the line has been low for
+  280 µs, so it kept the first 24 bits (off) and passed the blue on to a next LED that isn't
+  there. `show()` now waits until 30 µs + `LED_LATCH_US` (300 µs) have passed since the
+  previous frame; that wait only happens for back-to-back frames.
+- **Connect flash (build 5):** one green flash when a program opens the USB serial port
+  (the same moment the board prints its status, so the console app connecting, or a
+  terminal). Plugging USB in alone doesn't count: Windows always enumerates the port, so that
+  says little. The rule from now on: every firmware change gets a new build number.
+- **Disconnect flash (build 6):** one yellow flash when the port is closed again (yellow is
+  red + green, so `LED_SWAP_RG` doesn't change it). Side effect: the console app's update
+  button closes the port and reopens it at 1200 baud straight away, so the board should
+  enter the bootloader mid-flash and the LED stay yellow through update mode, until the
+  new firmware starts. Not seen on a board yet.
+
 ---
 
 ## Tooling notes

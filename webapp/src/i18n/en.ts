@@ -49,27 +49,27 @@ export const en = {
     carsimState: (state: string) => `car sim: ${state}`,
     switching: (mode: string) => `Switching to ${mode}…`,
     confirmTitle: (mode: string) => `Switch to ${mode}?`,
-    confirmNote: 'The board saves all settings, including unsaved module changes, and restarts.',
+    confirmNote: 'The board restarts without saving. Use Save to flash to keep the change after power-off.',
     confirmButton: (mode: string) => `Switch to ${mode}`,
     cancel: 'Cancel',
   },
 
   settings: {
     title: 'Adapter settings',
-    save: 'Save settings',
     restarting: 'Restarting…',
   },
 
   cpu: {
     title: 'Processor speed',
     option: (mhz: number) => `${mhz} MHz`,
-    hint: 'Recommended to set to 48 MHz. Running at full speed can cause the 5 V regulator to become too hot.',
+    hint: 'Recommended to set to 48 MHz. Running at full speed can cause the 5 V regulator to run too hot.',
     descriptions: {
       48: 'The processor draws less power, so the 5 V regulator on the board runs cooler. Fast enough for everything the adapter does.',
       125: 'The processor draws more power at full speed and can cause the 5 V regulator to become too hot or overheat. Proceed with caution.',
     } as Record<number, string>,
     confirmTitle: (mhz: number) => `Run the processor at ${mhz} MHz?`,
-    confirmButton: (mhz: number) => `Switch to ${mhz} MHz`,
+    confirmNote: 'The board saves the processor speed to flash and restarts. Other unsaved changes are kept until power-off.',
+    save: 'Save and restart',
     notSupported: "This firmware version can't change the processor speed. Update the firmware to get this option.",
   },
 
@@ -105,12 +105,12 @@ export const en = {
     footer: 'Changes apply right away but are not saved yet.',
     allDefaults: 'Reset all defaults',
     allDefaultsTitle: 'Reset all modules to their defaults?',
-    allDefaultsText: "Every module's settings go back to the defaults. Nothing is saved to flash until you click Save to flash.",
+    allDefaultsText: "Every module's settings go back to the defaults. The board saves them to flash and restarts.",
     allDefaultsConfirm: 'Reset all',
     cancel: 'Cancel',
     saveSettings: 'Save to flash',
     revert: 'Reset',
-    revertHint: 'Undo the unsaved changes: back to the settings in flash',
+    revertHint: 'Undo unsaved module changes: back to the settings in flash',
   },
 
   backlight: {
@@ -223,6 +223,7 @@ export const en = {
     title: 'Log',
     eventsOnly: 'Events only',
     follow: 'Follow',
+    clearOnReconnect: 'Clear on reconnect',
     filter: 'Filter',
     filterLabel: 'Filter log lines',
     pause: 'Pause',
@@ -262,7 +263,7 @@ export const en = {
     couldNotOpen: (why: string) =>
       `Could not open the board: ${why}. Is another program (a serial terminal) still connected to it?`,
     couldNotReopen: (why: string) => `Could not reopen the board: ${why}`,
-    restarting: 'Saving settings and restarting board…',
+    restarting: 'Restarting board…',
     firmwareUpdated: (mode: string, build: number | null) =>
       `Firmware updated${build != null ? ` to version ${build}` : ''}. The board is back in ${mode} mode.`,
   },
@@ -271,7 +272,7 @@ export const en = {
     saved: 'Settings saved to flash.',
     reverted: 'Unsaved changes discarded.',
     saveFailed: 'The board could not save the settings to flash.',
-    allDefaults: 'Default settings restored for all modules.',
+    allDefaults: 'Default settings restored and saved for all modules.',
     moduleDefaults: (module: string) => `${module}: settings back to the defaults. Save to keep them.`,
     moduleActive: (module: string, active: boolean) => `${module} is now ${active ? 'active' : 'inactive'}.`,
     boardSays: (text: string) => `The board says: ${text}`,

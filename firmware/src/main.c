@@ -8,15 +8,12 @@
 #include "hardware/clocks.h"
 #include "hardware/gpio.h"
 #include "hardware/watchdog.h"
+#include "led.h"
 #include "module.h"
 #include "pico/multicore.h"
 #include "pico/stdio_usb.h"
 #include "pico/stdlib.h"
 #include "settings.h"
-
-// Car sim survives a restart only through this watchdog scratch register, which a
-// power-off clears; it is cleared at start-up so a crash also falls back to the saved mode.
-#define CARSIM_MAGIC 0x4D495343u  // "CSIM"
 
 operation_mode_t g_mode;
 const char *const mode_names[MODE_COUNT] = {"normal", "passive", "carsim"};
@@ -53,7 +50,10 @@ static bool bus_idle_for(uint32_t us) {
 }
 
 static void start_bridge(void) {
-    while (!bus_idle_for(BYPASS_IDLE_US)) watchdog_update();
+    while (!bus_idle_for(BYPASS_IDLE_US)) {
+        led_poll();
+        watchdog_update();
+    }
     gpio_put(PIN_BYPASS, 1);
     for (int i = 0; i < 10; i++) {  // PhotoMOS needs a few ms to open
         sleep_ms(1);
@@ -63,30 +63,43 @@ static void start_bridge(void) {
     bus_set_rewrite(true);
 }
 
-static void restart(bool carsim) {
-    watchdog_hw->scratch[0] = carsim ? CARSIM_MAGIC : 0;
+// The live settings, mode and speed carry over to the next run; nothing is written to flash.
+static void restart(void) {
+    settings_carry();
     watchdog_reboot(0, 0, 0);
     for (;;) tight_loop_contents();
 }
 
-static void save_and_restart(operation_mode_t mode) {
+static void switch_and_restart(void) {
     bus_stop();
     release_bus();
-    settings_save(mode);  // module settings; the stored mode stays as it is for car sim
-    sleep_ms(20);         // let USB send the line
-    restart(mode == MODE_CARSIM);
+    sleep_ms(20);  // let USB send the line
+    restart();
 }
 
 void system_switch_mode(operation_mode_t mode) {
-    printf(mode == MODE_CARSIM ? "mode: %s until power-off, restarting\n" : "mode: %s saved, restarting\n",
+    printf(mode == MODE_CARSIM ? "mode: %s until power-off, restarting\n" : "mode: %s, restarting\n",
            mode_names[mode]);
-    save_and_restart(mode);
+    g_mode = mode;
+    switch_and_restart();
 }
 
 void system_switch_cpu(cpu_speed_t cpu) {
-    printf("cpu: %u MHz saved, restarting\n", cpu_mhz[cpu]);
-    g_cpu = cpu;
-    save_and_restart(g_mode);
+    bus_stop();
+    release_bus();
+    if (!settings_save_cpu(cpu)) printf("settings: save failed\n");
+    printf(g_cpu == cpu ? "cpu: %u MHz saved, restarting\n" : "cpu: %u MHz, restarting\n", cpu_mhz[g_cpu]);
+    sleep_ms(20);  // let USB send the line
+    restart();
+}
+
+void system_save_defaults(void) {
+    bus_stop();
+    release_bus();
+    if (!settings_save_defaults()) printf("settings: save failed\n");
+    printf("defaults: %srestarting\n", settings_unsaved() ? "" : "saved, ");
+    sleep_ms(20);
+    restart();
 }
 
 static void go_to_sleep(void) {
@@ -106,9 +119,10 @@ static void go_to_sleep(void) {
     sleep_ms(50);
     while (gpio_get(PIN_CAR_RX) && gpio_get(PIN_WHL_RX)) {
         console_poll();
+        led_poll();
         watchdog_update();
     }
-    restart(g_mode == MODE_CARSIM);  // still the same power-up
+    restart();  // still the same power-up
 }
 
 int main(void) {
@@ -116,8 +130,8 @@ int main(void) {
     // Before the UARTs and USB start. The SDK starts at 125 MHz; 48 MHz comes from the USB
     // PLL, so the system PLL goes off. Every delay here uses the timer, not the clock speed.
     if (g_cpu == CPU_48MHZ) set_sys_clock_48mhz();
-    if (watchdog_hw->scratch[0] == CARSIM_MAGIC) g_mode = MODE_CARSIM;
-    watchdog_hw->scratch[0] = 0;
+    led_init();  // after the clock change: its bit timing is derived from clk_sys
+    led_boot();
     init_pins();
     bus_init();
     modules_sync();
@@ -133,6 +147,7 @@ int main(void) {
         if (bus_poll()) go_to_sleep();
         if (g_mode == MODE_CARSIM) carsim_tick();
         console_poll();
+        led_poll();
 
         if (!core1_running || g_bridge_heartbeat != last_heartbeat) {
             last_heartbeat = g_bridge_heartbeat;

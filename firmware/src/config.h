@@ -15,6 +15,13 @@
 #define PIN_WHL_TX  7   // -> U3 TXD (wheel side, master transceiver)
 #define PIN_INJECT  8   // UART1 TX, read back by core1; must not be wired off-board
 
+// The module's RGB LED (WS2812): one blue flash at start-up, one green when a computer
+// connects, one yellow when it disconnects, two green after a save.
+#define PIN_LED      16
+#define LED_LEVEL    40   // brightness per colour, 0-255: full is glaring
+#define LED_LATCH_US 300  // line low this long between frames (WS2812B: 280 us)
+#define LED_SWAP_RG 0   // set to 1 if green flashes show red: some modules' LEDs take RGB, not GRB
+
 #define CAR_UART uart0  // car-side receiver
 #define INJ_UART uart1  // wheel-side transmitter (via core1)
 

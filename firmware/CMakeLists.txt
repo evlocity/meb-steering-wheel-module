@@ -24,6 +24,7 @@ add_executable(lin_light_bridge
     src/bus.c
     src/carsim.c
     src/console.c
+    src/led.c
     src/settings.c
     src/modules.c
     src/modules/backlight.c
@@ -33,6 +34,7 @@ target_link_libraries(lin_light_bridge
     pico_stdlib
     pico_multicore
     hardware_flash
+    hardware_pio
     hardware_uart
     hardware_watchdog
 )
