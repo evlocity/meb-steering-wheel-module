@@ -7,8 +7,8 @@
 #include "hardware/structs/uart.h"
 #include "pico/platform.h"
 
-volatile bool g_block_c2w;
-volatile bool g_inject;
+bridge_ctl_t g_bridge;
+volatile uint32_t g_relay_since;
 volatile bool g_carsim_break;
 volatile uint32_t g_bridge_heartbeat;
 
@@ -36,10 +36,14 @@ void __not_in_flash_func(bridge_core1_entry)(void) {
         bool car = in & m_car_rx;
         bool whl = in & m_whl_rx;
 
-        if (g_inject || g_block_c2w) {
-            if (g_inject && !(uart1_hw->fr & UART_UARTFR_BUSY_BITS)) g_inject = false;
-            drive(m_car_tx, true);
-            drive(m_whl_tx, g_inject ? (in & M_INJECT) : true);
+        if (g_bridge.any) {
+            // Each flag is read before the UART: core0 sets it only once UART1 is busy.
+            if (g_bridge.inject && !(uart1_hw->fr & UART_UARTFR_BUSY_BITS)) g_bridge.inject = false;
+            if (g_bridge.answer && !(uart1_hw->fr & UART_UARTFR_BUSY_BITS)) g_bridge.answer = false;
+            if (g_bridge.relay && timer_hw->timerawl - g_relay_since >= RELAY_MAX_US) g_bridge.relay = false;
+            bool tx = in & M_INJECT;  // UART1's TX pin, high while it is idle
+            drive(m_whl_tx, g_bridge.inject ? tx : true);
+            drive(m_car_tx, g_bridge.answer ? tx : true);
             dir = DIR_IDLE;
             releasing = false;
             continue;

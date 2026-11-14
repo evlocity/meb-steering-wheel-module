@@ -29,6 +29,7 @@ add_executable(lin_light_bridge
     src/settings.c
     src/modules.c
     src/modules/backlight.c
+    src/modules/buttons.c
 )
 target_include_directories(lin_light_bridge PRIVATE src)
 target_link_libraries(lin_light_bridge

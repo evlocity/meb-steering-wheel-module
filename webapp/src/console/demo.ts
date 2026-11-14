@@ -6,21 +6,70 @@ interface LightSettings {
   mode: 'follow' | 'fixed';
   min: number;
   level: number;
-  carlevel: 'steps' | number;
+  carmode: 'fixed' | 'breathing';
+  carfixed: number;
   carframe: 'id' | 'mqb';
 }
-const LIGHT_DEFAULTS: LightSettings = { on: true, mode: 'follow', min: 0, level: 100, carlevel: 'steps', carframe: 'mqb' };
-// Demo only: the simulated car always sends full brightness (in car sim with carlevel=steps too,
-// where the firmware would step through 100/50/11/0).
-const DEMO_CAR_LEVEL = 100;
+const LIGHT_DEFAULTS: LightSettings = {
+  on: true,
+  mode: 'follow',
+  min: 0,
+  level: 100,
+  carmode: 'breathing',
+  carfixed: 100,
+  carframe: 'mqb',
+};
+const DEMO_CAR_LEVEL = 100; // what the demo's car sends in normal and passive mode
+const BREATH_MS = 4000; // car sim breathing: 0 to 100 and back, as in the firmware
 const DEMO_BUILD = 1; // any number: the demo board never gets updated
 const LIGHT_HELP = [
   'mode follow|fixed',
   'min 0-100             follow: min brightness',
   'level 0-100           fixed: fixed brightness',
-  'carlevel steps|0-100  carsim: steps = 100, 50, 11, 0 every 3 s',
-  'carframe id|mqb       carsim: backlight frame sent by the module',
+  'carmode fixed|breathing  carsim: car brightness: fixed, or breathing from 0 to 100 and back',
+  'carfixed 0-100           carsim: fixed: fixed car brightness',
+  'carframe id|mqb          carsim: backlight frame sent by the module',
 ];
+
+// The buttons module's list, as in the firmware (modules/buttons.c): name, frame, code.
+type ButtonFrame = 'keys' | 'cruise' | 'both';
+interface DemoButton {
+  name: string;
+  in: ButtonFrame;
+  code: number;
+}
+const BUTTONS: DemoButton[] = (
+  [
+    ['menu-right', 'keys', 0x02],
+    ['menu-left', 'keys', 0x03],
+    ['up', 'keys', 0x04],
+    ['down', 'keys', 0x05],
+    ['ok', 'keys', 0x07],
+    ['vol-up', 'keys', 0x10],
+    ['vol-down', 'keys', 0x11],
+    ['next', 'keys', 0x15],
+    ['previous', 'keys', 0x16],
+    ['voice', 'keys', 0x19],
+    ['view', 'keys', 0x23],
+    ['heat', 'keys', 0x25],
+    ['radar', 'keys', 0x0c],
+    ['set', 'cruise', 0x81],
+    ['cruise-up', 'cruise', 0x82],
+    ['cruise-down', 'cruise', 0x84],
+    ['res', 'cruise', 0x88],
+    ['distance', 'cruise', 0xb0],
+    ['travel-assist', 'both', KEY_0E_TA],
+  ] as [string, ButtonFrame, number][]
+).map(([name, frame, code]) => ({ name, in: frame, code }));
+const BUTTONS_SUMMARY = 'button remap';
+const BUTTONS_HELP = '* none|*  the button the car gets instead; none = no remap';
+const TA_BIT = 0x40;
+
+interface RemapSettings {
+  on: boolean;
+  sent: Record<string, string>; // button -> the button the car gets instead
+}
+const copyRemap = (r: RemapSettings): RemapSettings => ({ on: r.on, sent: { ...r.sent } });
 
 // A simulated board that prints what the firmware prints, so the console can be tried without hardware.
 class DemoBoard {
@@ -28,6 +77,11 @@ class DemoBoard {
   private cpu = 48; // MHz, as on a blank board
   private live: LightSettings = { ...LIGHT_DEFAULTS };
   private saved: LightSettings = { ...LIGHT_DEFAULTS };
+  private remap: RemapSettings = { on: true, sent: {} };
+  private savedRemap: RemapSettings = { on: true, sent: {} };
+  private heldFrames = new Map<number, number[]>(); // the wheel's last response per relayed frame
+  private wheelKey = 0; // what the wheel last reported, for remaps that cross frames
+  private wheelCruise = KEY_0F_IDLE;
   private unsaved = false; // module changes; mode and speed are compared with the saved ones
   private savedMode: Mode = 'normal';
   private savedCpu = 48;
@@ -69,19 +123,104 @@ class DemoBoard {
     this.timers.push(window.setTimeout(fn, ms));
   }
 
-  private frame(id: number, data?: number[], wheel?: number[] | null) {
+  private frame(id: number, data?: number[] | null, wheel?: number[] | null, fromWheel?: number[] | null) {
     const pid = linPid(id);
     let line = 'C ' + hex(pid);
     if (data) line += ' ' + hexs([...data, linChecksum(pid, data)]);
     if (wheel) line += '   -> W ' + hexs([...wheel, linChecksum(pid, wheel)]);
+    if (fromWheel) line += '   <- W ' + hexs([...fromWheel, linChecksum(pid, fromWheel)]);
     this.out(line);
+  }
+
+  // ---- buttons module, as modules/buttons.c does it ----
+
+  private sentFor(b: DemoButton | undefined) {
+    const to = b && this.remap.sent[b.name];
+    return to ? BUTTONS.find((x) => x.name === to) : undefined;
+  }
+  private pressed(frame: 'keys' | 'cruise', code: number) {
+    return BUTTONS.find((b) => b.code === code && (b.in === frame || (b.in === 'both' && frame === 'keys')));
+  }
+  /** Whether a remap involves this frame: only then the module takes it. */
+  private takes(id: number) {
+    if (this.mode === 'passive' || !this.remap.on) return false;
+    return BUTTONS.some((b) => {
+      const to = this.sentFor(b);
+      if (!to) return false;
+      return id === 0x0e ? b.in !== 'cruise' || to.in !== 'cruise' : b.in !== 'keys' || to.in !== 'keys';
+    });
+  }
+  private takenIds() {
+    return [0x0e, 0x0f].filter((id) => this.takes(id));
+  }
+  private relayKeys(wheel: number[]) {
+    const d = [...wheel];
+    let to = this.sentFor(this.pressed('keys', d[1]));
+    if (to && to.in === 'cruise') {
+      d[1] = 0;
+      d[3] = 0;
+    } else if (to) {
+      d[1] = to.code;
+    } else if (d[1] === 0) {
+      to = this.sentFor(this.pressed('cruise', this.wheelCruise));
+      if (to && to.in !== 'cruise') {
+        d[1] = to.code;
+        d[3] = 1;
+      }
+    }
+    this.wheelKey = wheel[1];
+    return d;
+  }
+  private relayCruise(wheel: number[]) {
+    const d = [...wheel];
+    let to: DemoButton | undefined;
+    if ((wheel[3] & TA_BIT) !== 0 && (to = this.sentFor(this.pressed('keys', KEY_0E_TA)))) {
+      d[3] &= ~TA_BIT;
+      if (to.in === 'cruise' && d[2] === KEY_0F_IDLE) d[2] = to.code;
+    }
+    if ((to = this.sentFor(this.pressed('cruise', wheel[2])))) {
+      d[2] = to.in === 'cruise' ? to.code : KEY_0F_IDLE;
+      if (to.in === 'both') d[3] |= TA_BIT;
+    }
+    if (this.wheelKey !== KEY_0E_TA && (to = this.sentFor(this.pressed('keys', this.wheelKey)))) {
+      if (to.in === 'cruise' && d[2] === KEY_0F_IDLE) d[2] = to.code;
+      if (to.in === 'both') d[3] |= TA_BIT;
+    }
+    d[0] = e2eCrc(0x0f, d) ?? d[0];
+    this.wheelCruise = wheel[2];
+    return d;
+  }
+  /**
+   * A button frame as the board logs it. While the module takes it in normal mode, the car gets
+   * the wheel's previous response, remapped (none the first time), as the adapter does it. In
+   * car sim the board is the car and takes the wheel's response remapped at once.
+   */
+  private buttonFrame(id: number, wheel: number[]) {
+    if (!this.takes(id)) {
+      this.heldFrames.delete(id);
+      this.frame(id, wheel);
+      return;
+    }
+    const from = this.mode === 'carsim' ? wheel : this.heldFrames.get(id);
+    this.heldFrames.set(id, wheel);
+    if (!from) {
+      this.frame(id, null);
+      return;
+    }
+    const car = id === 0x0e ? this.relayKeys(from) : this.relayCruise(from);
+    const changed = car.some((b, i) => b !== from[i]);
+    this.frame(id, car, null, changed ? from : null);
   }
 
   // ---- what the firmware prints ----
 
   private moduleLine() {
     const s = this.live;
-    return `backlight: ${s.on ? 'on' : 'off'} mode=${s.mode} min=${s.min} level=${s.level} carlevel=${s.carlevel} carframe=${s.carframe}`;
+    return `backlight: ${s.on ? 'on' : 'off'} mode=${s.mode} min=${s.min} level=${s.level} carmode=${s.carmode} carfixed=${s.carfixed} carframe=${s.carframe}`;
+  }
+  private buttonsLine() {
+    const r = this.remap;
+    return `buttons: ${r.on ? 'on' : 'off'} ` + BUTTONS.map((b) => `${b.name}=${r.sent[b.name] ?? 'none'}`).join(' ');
   }
   private status() {
     this.out(`firmware: lin_light_bridge build ${DEMO_BUILD}`);
@@ -89,6 +228,7 @@ class DemoBoard {
     this.out(`mode: ${this.mode}` + (this.mode === 'carsim' ? ` (${this.carsimState})` : ''));
     this.out(`cpu: ${this.cpu} MHz`);
     this.out(this.moduleLine());
+    this.out(this.buttonsLine());
     const notSaved =
       this.unsaved || (this.mode !== 'carsim' && this.mode !== this.savedMode) || this.cpu !== this.savedCpu;
     this.out(`settings: ${notSaved ? 'not saved' : 'saved'}`);
@@ -108,11 +248,24 @@ class DemoBoard {
     this.out('  <module> <setting> <value>   changes a setting (without saving it)');
     this.out('modules:');
     this.out("  backlight MQB format");
+    this.out(`  buttons  ${BUTTONS_SUMMARY}`);
   }
   private lightHelp() {
     this.out(this.moduleLine());
     this.out("  MQB format");
     for (const h of LIGHT_HELP) this.out('  backlight ' + h);
+  }
+  private buttonsHelp() {
+    this.out(this.buttonsLine());
+    this.out('  ' + BUTTONS_SUMMARY);
+    this.out('  buttons ' + BUTTONS_HELP);
+  }
+  private listModules() {
+    const row = (name: string, on: boolean, ids: string, summary: string) =>
+      this.out(`  ${name.padEnd(10)} ${(on ? 'on' : 'off').padEnd(4)} ${ids.padEnd(12)} ${summary}`);
+    this.out(`modules: ${Number(this.live.on) + Number(this.remap.on)} of 2 loaded`);
+    row('backlight', this.live.on, '0x0D', 'MQB format');
+    row('buttons', this.remap.on, this.takenIds().map((id) => '0x' + hex(id)).join(',') || '-', BUTTONS_SUMMARY);
   }
 
   private wheelLevel(car: number) {
@@ -130,6 +283,9 @@ class DemoBoard {
     this.ta = false;
     this.carsimState = 'listening';
     this.lastCarLevel = -1;
+    this.heldFrames.clear();
+    this.wheelKey = 0;
+    this.wheelCruise = KEY_0F_IDLE;
     this.status();
     const keys0E = Object.keys(KEYS_0E).map(Number).filter((k) => k !== KEY_0E_TA);
     const keys0F = Object.keys(KEYS_0F).map(Number);
@@ -148,7 +304,20 @@ class DemoBoard {
     // the same button in a row. Taps last 0.1-0.25 s; one single press in seven is held ~1 s.
     const next = () => {
       const r = Math.random();
-      const key = r < 0.65 ? { e: pick(keys0E) } : r < 0.9 ? { f: pick(keys0F) } : { e: KEY_0E_TA, ta: true };
+      // Half the presses are buttons with a remap, so a new remap shows up soon.
+      const remapped = BUTTONS.filter((b) => this.remap.on && this.remap.sent[b.name]);
+      const b = remapped.length && Math.random() < 0.5 ? pick(remapped) : null;
+      const key = b
+        ? b.in === 'keys'
+          ? { e: b.code }
+          : b.in === 'cruise'
+            ? { f: b.code }
+            : { e: KEY_0E_TA, ta: true }
+        : r < 0.65
+          ? { e: pick(keys0E) }
+          : r < 0.9
+            ? { f: pick(keys0F) }
+            : { e: KEY_0E_TA, ta: true };
       const taps = Math.random() < 0.3 ? 2 + Math.floor(Math.random() * 3) : 1;
       let t = 0;
       for (let i = 0; i < taps; i++) {
@@ -183,14 +352,16 @@ class DemoBoard {
         const id = sched[slot++ % sched.length];
         if (id === 0x0d) {
           const s = this.live;
-          const b = s.carlevel === 'steps' ? DEMO_CAR_LEVEL : s.carlevel;
+          const t = Date.now() % BREATH_MS;
+          const half = BREATH_MS / 2;
+          const b = s.carmode === 'fixed' ? s.carfixed : Math.floor(((t < half ? t : BREATH_MS - t) * 100) / half);
           if (b !== this.lastCarLevel) {
             this.out(`backlight: car brightness ${b}`);
             this.lastCarLevel = b;
           }
           this.frame(0x0d, s.carframe === 'mqb' ? [this.wheelLevel(b), 0xf9, 0xff, 0x3f] : [b, 0x7f, b, 0x3f]);
-        } else if (id === 0x0e) this.frame(0x0e, this.buttons0E());
-        else this.frame(0x0f, this.buttons0F());
+        } else if (id === 0x0e) this.buttonFrame(0x0e, this.buttons0E());
+        else this.buttonFrame(0x0f, this.buttons0F());
       });
     });
   }
@@ -205,8 +376,8 @@ class DemoBoard {
         const car = [carLevel, 0x7f, carLevel, 0x3f];
         const rewrite = this.mode === 'normal' && this.live.on;
         this.frame(0x0d, car, rewrite ? [this.wheelLevel(carLevel), 0xf9, 0xff, 0x3f] : null);
-      } else if (id === 0x0e) this.frame(0x0e, this.buttons0E());
-      else if (id === 0x0f) this.frame(0x0f, this.buttons0F());
+      } else if (id === 0x0e) this.buttonFrame(0x0e, this.buttons0E());
+      else if (id === 0x0f) this.buttonFrame(0x0f, this.buttons0F());
       else if (id === 0x11) this.frame(0x11, [0xf0, 0x0c, 0x22, 0x2b, 0x32, 0, 0, 0]);
       else if (id === 0x3a) this.frame(0x3a, [0x56, 0xf8]);
       else this.frame(0x13, [0xa4, 0xfe]);
@@ -229,15 +400,18 @@ class DemoBoard {
       const n = level(v);
       if (n == null) return 'level is 0-100';
       s.level = n;
-    } else if (key === 'carlevel') {
-      const n = v === 'steps' ? 'steps' : level(v);
-      if (n == null) return 'carlevel is steps or 0-100';
-      s.carlevel = n;
+    } else if (key === 'carmode') {
+      if (v !== 'fixed' && v !== 'breathing') return 'carmode is fixed or breathing';
+      s.carmode = v;
+    } else if (key === 'carfixed') {
+      const n = level(v);
+      if (n == null) return 'carfixed is 0-100';
+      s.carfixed = n;
     } else if (key === 'carframe') {
       if (v !== 'id' && v !== 'mqb') return 'carframe is id or mqb';
       s.carframe = v;
     } else {
-      return 'settings are mode, min, level, carlevel, carframe';
+      return 'settings are mode, min, level, carmode, carfixed, carframe';
     }
     return null;
   }
@@ -248,24 +422,26 @@ class DemoBoard {
       if (w.length > 3) this.out('error: too many words');
       else if (w[0] === 'status') this.status();
       else if (w[0] === 'help') this.help();
-      else if (w[0] === 'modules' && w.length === 1) {
-        this.out(`modules: ${this.live.on ? 1 : 0} of 1 loaded`);
-        this.out(`  ${'backlight'.padEnd(10)} ${(this.live.on ? 'on' : 'off').padEnd(4)} ${'0x0D'.padEnd(12)} MQB format`);
-      }
+      else if (w[0] === 'modules' && w.length === 1) this.listModules();
       else if (w[0] === 'save') {
         this.saved = { ...this.live };
+        this.savedRemap = copyRemap(this.remap);
         this.unsaved = false;
         if (this.mode !== 'carsim') this.savedMode = this.mode;
         this.savedCpu = this.cpu;
         this.out('settings: saved');
       } else if (w[0] === 'revert') {
-        this.live = { ...this.saved, carlevel: this.live.carlevel, carframe: this.live.carframe };
+        const { carmode, carfixed, carframe } = this.live;
+        this.live = { ...this.saved, carmode, carfixed, carframe };
+        this.remap = copyRemap(this.savedRemap);
         this.unsaved = false;
         this.status();
       } else if (w[0] === 'defaults') {
         this.restart('defaults: saved, restarting', () => {
           this.live = { ...LIGHT_DEFAULTS };
           this.saved = { ...LIGHT_DEFAULTS };
+          this.remap = { on: true, sent: {} };
+          this.savedRemap = { on: true, sent: {} };
           this.unsaved = false;
         });
       } else if (w[0] === 'mode' && w.length === 2) {
@@ -304,10 +480,34 @@ class DemoBoard {
           const err = this.setLight(w[1], w[2]);
           if (err) this.out(`error: backlight: ${err}`);
           else {
-            if (w[1] !== 'carlevel' && w[1] !== 'carframe') this.unsaved = true;
+            if (!w[1].startsWith('car')) this.unsaved = true; // car sim settings are never saved
             this.out(this.moduleLine());
           }
         } else this.out('error: backlight: expected: on, off, defaults or <setting> <value>');
+      } else if (w[0] === 'buttons') {
+        const r = this.remap;
+        if (w.length === 1) this.buttonsHelp();
+        else if (w.length === 2 && (w[1] === 'on' || w[1] === 'off')) {
+          r.on = w[1] === 'on';
+          this.unsaved = true;
+          this.out(this.buttonsLine());
+        } else if (w.length === 2 && w[1] === 'defaults') {
+          r.sent = {};
+          this.unsaved = true;
+          this.out(this.buttonsLine());
+        } else if (w.length === 3 && !r.on) {
+          this.out('error: buttons: off (not loaded), switch it on first');
+        } else if (w.length === 3) {
+          const known = (name: string) => BUTTONS.some((b) => b.name === name);
+          if (!known(w[1])) this.out('error: buttons: no such button; `buttons` lists them');
+          else if (w[2] !== 'none' && !known(w[2])) this.out("error: buttons: the value is another button's name, or none");
+          else {
+            if (w[2] === 'none' || w[2] === w[1]) delete r.sent[w[1]];
+            else r.sent[w[1]] = w[2];
+            this.unsaved = true;
+            this.out(this.buttonsLine());
+          }
+        } else this.out('error: buttons: expected: on, off, defaults or <setting> <value>');
       } else this.out('error: unknown command, type help');
     }
   }
@@ -316,7 +516,8 @@ class DemoBoard {
     this.out(announce);
     change(); // anything not saved carries over
     // carsim settings are RAM-only on the board: back to their defaults after the restart
-    this.live.carlevel = LIGHT_DEFAULTS.carlevel;
+    this.live.carmode = LIGHT_DEFAULTS.carmode;
+    this.live.carfixed = LIGHT_DEFAULTS.carfixed;
     this.live.carframe = LIGHT_DEFAULTS.carframe;
     const link = this.link;
     this.stop();

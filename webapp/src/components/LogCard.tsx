@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Box, Button, Checkbox, Flex, Input, Switch } from '@chakra-ui/react';
-import { Download, Eraser, Pause, Play, Send } from 'lucide-react';
-import { clock, exportText } from '../console/export';
+import { Copy, Download, Eraser, Pause, Play, Send } from 'lucide-react';
+import { clock, copyText, exportText } from '../console/export';
 import { describeFrame } from '../console/lin';
 import type { LogEntry } from '../console/store';
 import { useConsole } from '../useConsole';
@@ -194,6 +194,9 @@ export function LogCard() {
           onClick={() => s.clearLog()}
         >
           <Eraser /> {t.log.clear}
+        </Button>
+        <Button size="sm" variant="outline" disabled={empty} onClick={() => void copyText()} title={t.log.copyHint}>
+          <Copy /> {t.log.copy}
         </Button>
         <Button size="sm" colorPalette="blue" disabled={empty} onClick={exportText} title={t.log.exportHint}>
           <Download /> {t.log.export}

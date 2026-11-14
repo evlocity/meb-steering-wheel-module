@@ -45,6 +45,7 @@ export function FramesCard() {
                   <Table.Cell fontFamily="mono" minW="190px">
                     {f.check === 'no response' ? <Text color="fg.muted">{t.frames.headerOnly}</Text> : hexs(f.data)}
                     {f.wheel && <Text color="fg.muted">→ W {hexs(f.wheel)}</Text>}
+                    {f.fromWheel && <Text color="fg.muted">← W {hexs(f.fromWheel)}</Text>}
                   </Table.Cell>
                 </Table.Row>
               ))}

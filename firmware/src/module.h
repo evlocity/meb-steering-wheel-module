@@ -16,7 +16,7 @@ typedef struct module {
     // follow|fixed or 0-100. The description is optional; "carsim:" in front marks a
     // carsim-only setting (kept out of `settings`: like the carsim mode it is never saved,
     // and changing it is no unsaved change), "<x>:" one that only matters while the
-    // module's mode is <x>.
+    // module's mode is <x>, or after "carsim:" while its carmode is <x>.
     // Continuation lines are indented. The console app builds its controls from these.
     const char *const *help;
 
@@ -33,6 +33,18 @@ typedef struct module {
     const uint8_t *rewrite_ids;
     uint8_t rewrite_count;
     int (*rewrite)(uint8_t id, uint8_t *data);
+
+    // Operation mode normal: frames the wheel answers itself that this module changes on their
+    // way to the car. While a module takes such a frame, the adapter answers the car in the
+    // wheel's place: each response from the wheel goes to the car at the next header for that
+    // ID (one poll late), after `relay` has changed it in place (`len` data bytes, no checksum).
+    // Called from the UART IRQ like rewrite. `relays` tells whether the module takes the frame
+    // right now (NULL = always); call modules_sync() when its answer changes. In operation mode
+    // carsim the board is the car: `relay` then changes the frame as the board logs it.
+    const uint8_t *relay_ids;
+    uint8_t relay_count;
+    void (*relay)(uint8_t id, uint8_t *data, uint8_t len);
+    bool (*relays)(uint8_t id);
 
     // Operation mode carsim: frames this module publishes as the car. Same contract as rewrite,
     // called from the main loop.

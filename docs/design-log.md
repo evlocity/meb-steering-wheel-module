@@ -728,6 +728,112 @@ transceivers, and must then support hardware type A or type B.
 - No case: rev A's does not fit (other board size, USB-C on the short side).
 - Measure U4's temperature on the first board, as for rev A.
 
+## 21. Button remap module (14 Nov)
+
+Request: a module `buttons` that remaps any button to another one. In the console app it is
+a module with a list of buttons, each with a select box for the button it becomes; empty
+means no remap. More buttons get added later, when other button sets are tested.
+
+**The problem.** The backlight frame `0x0D` is filled in by the car, so the adapter can
+replace it on its way to the wheel. The press frames `0x0E` and `0x0F` are answered by the
+buttons, towards the car, and the bridge passes them bit by bit.
+
+**How it works** (README §2.5): for a frame with a remap, the adapter keeps the wheel's
+response off the car side, holds it, and answers the car's next header for that ID with it
+after swapping the key. One poll (30 ms) of lag, every response once, no answer when the
+wheel gave none.
+
+**Dropped**
+
+- *Passing the response on one byte late and patching it on the way.* Works for `0x0E` (the
+  key is byte 1), not for `0x0F`: its byte 0 is a CRC over the key byte, so byte 0 can't go
+  out before bytes 2 and 3 are in. A four-byte delay (2.1 ms) is more than the 1.9 ms LIN
+  leaves an 8-byte response.
+- *Holding back the whole frame and sending it late in the same slot:* 4.7 ms late, worse.
+- *Recomputing the `0x0F` CRC from the secret table* (README §1): not needed. A CRC is
+  linear, so the change in bytes 1–7 gives the change in byte 0. That also works for a
+  button set with another table, and a frame that arrived with a bad CRC stays bad.
+
+**Firmware (build 9)**
+
+- **Core 1:** two more instructions next to `block_c2w` and `inject`: `relay` (mirror
+  nothing) and `answer` (car TXD follows UART1). The four flags are bytes of one word, so
+  the loop reads them in one go and is no slower than before. Core 1 ends `relay` itself
+  6.8 ms after the PID if core 0 hasn't.
+- **Wheel-side receiver:** a PIO UART on the wheel-side RXD, because UART1's RX pins don't
+  reach it on a type B board. It is the Pico SDK's `uart_rx` example, built with the
+  `pio_encode_*` functions (no `pioasm` here); the nine instruction words in the firmware
+  are the example's, except `push` without `block`. It has its own little frame decoder
+  (break, sync, PID, data) and only runs while a frame is relayed.
+- **Module interface:** `relay_ids`, `relay` (change a response in place) and `relays`
+  (does the module want the frame right now). The buttons module wants a frame only while
+  a remap involves it, so a remap between two wheel keys leaves the cruise frame alone,
+  and no remap leaves everything alone.
+- **Buttons module:** a list of buttons (slot, name, frame, code). The settings are 48
+  slots, one byte each: the slot of the button sent instead. Slots never change, so buttons
+  can be added without losing saved remaps. A press in one frame that has to show in the
+  other (a wheel key sent as a cruise key, Travel Assist) is remembered for 150 ms at most.
+- **Car sim:** the board is the car there, so it applies the remap to the frame it logs.
+  That makes a remap testable with one board on the bench.
+- **Staleness:** held responses are dropped before a flash write and after 150 ms, so the
+  car never gets an old press after a pause.
+- **Console:** every button is a setting (`buttons view ok`, `buttons view none`). One help
+  line, `* none|*`, describes them all. A changed frame is logged as
+  `C 8E … <- W …`: what the car got, then what the wheel sent.
+
+**Console app**
+
+- A module with a `* none|*` help line is shown as a list of select boxes (two columns,
+  read top to bottom), so buttons added to the firmware appear by themselves. Names come
+  from `en.ts`, or from the firmware name.
+- The log, the Frames card and the Button presses card show remapped presses
+  (`View → OK`). The demo board has the module too.
+
+**Checked**
+
+- The module's C code, compiled for the PC with MSVC and driven the way `bus.c` drives it:
+  each of the 18 buttons remapped to each of the other 17, with the wheel's frames built
+  like the captured ones. For every pair: the car sees the new button and never the
+  pressed one, nothing stays pressed after release, other buttons are untouched, counters
+  and other bytes don't change, and every `0x0F` frame has a valid CRC by the secret
+  table. Plus a swap, a chain, a frame that stops arriving (also across a timer wrap) and
+  the console errors: 261,385 checks, none failed.
+- The CRC shortcut against `capture2.txt`: it holds for every pair of `0x0F` payloads with
+  the same counter.
+- The firmware builds without warnings, also with `-Wall -Wextra`. The console app builds,
+  and in the demo a remap within a frame, across the frames and to Travel Assist showed up
+  as expected, in car sim and in normal mode.
+
+**Not checked: anything on a board.** The wheel-side receiver, the answer to the car and
+its timing have never run. README §5 step 2 lists what to look at, §6 the risks.
+
+**Build 10 (14 Nov):** first button added from testing, `radar` (`0x0E` code `0C`, slot 19),
+listed after `heat`. It is in the firmware list, the console app's key names and the demo
+board. The PC test ran again with 19 buttons: 307,142 checks, none failed.
+
+## 22. Car sim brightness: fixed or breathing (14 Nov)
+
+Request: two types for the backlight in car sim, fixed (a static brightness you set) and
+breathing (0 to 100 and back); `carlevel` can go; configurable in the console app.
+
+- **Settings (build 11):** `carmode fixed|breathing` and `carfixed 0-100` replace
+  `carlevel steps|0-100`. Like the other car sim settings they are never saved. The default
+  is `breathing`, so a board fresh in car sim still shows the buttons dimming, as the
+  four steps did.
+- **Breathing:** a triangle from the microsecond timer, 0 to 100 and back in 4 s. `0x0D`
+  goes out every 60 ms in car sim, so the brightness moves about 3 per frame.
+- **Log:** every new car brightness is logged (`backlight: car brightness 37`), about 16
+  lines a second while breathing. Logging it only every 250 ms was tried first: the app's
+  "Received from car" bar then ran a few points behind the "Wheel receives" bar.
+- **Console app:** the two settings appear in the module's Car sim box by themselves.
+  `carfixed` is greyed out while `carmode` is `breathing`: a car sim setting whose
+  description starts with `<x>:` only matters while `carmode` is `<x>`, the same rule the
+  other settings have with `mode`. "Events only" hides brightness changes that follow one
+  another within a second (a fade), so breathing doesn't flood it. The demo board breathes too.
+- **Checked:** firmware builds without warnings, also with `-Wall -Wextra`. In the demo:
+  breathing ramps both bars together, `carmode fixed` with `carfixed 40` holds 40, and
+  neither counts as an unsaved change. **Not run on a board yet.**
+
 ---
 
 ## Tooling notes

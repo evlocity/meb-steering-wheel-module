@@ -41,17 +41,18 @@ static void print_status(void) {
     printf("settings: %s\n", settings_unsaved() ? "not saved" : "saved");
 }
 
-// Every frame ID the module touches: the ones it rewrites and the ones it sends in carsim.
+// Every frame ID the module touches: the ones it rewrites, the ones it relays right now and
+// the ones it sends in carsim.
 static void format_ids(const module_t *m, char *out, size_t size) {
     size_t len = 0;
     out[0] = '\0';
-    for (int pass = 0; pass < 2; pass++) {
-        const uint8_t *ids = pass ? m->carsim_ids : m->rewrite_ids;
-        unsigned count = pass ? m->carsim_count : m->rewrite_count;
+    for (int pass = 0; pass < 3; pass++) {
+        const uint8_t *ids = pass == 0 ? m->rewrite_ids : pass == 1 ? m->relay_ids : m->carsim_ids;
+        unsigned count = pass == 0 ? m->rewrite_count : pass == 1 ? m->relay_count : m->carsim_count;
         for (unsigned k = 0; k < count; k++) {
-            bool dup = false;
-            for (unsigned j = 0; pass && j < m->rewrite_count; j++) dup |= m->rewrite_ids[j] == ids[k];
-            if (!dup && len + 6 < size) len += snprintf(out + len, size - len, "%s0x%02X", len ? "," : "", ids[k]);
+            bool skip = pass == 1 && m->relays && !m->relays(ids[k]);
+            for (unsigned j = 0; pass == 2 && j < m->rewrite_count; j++) skip |= m->rewrite_ids[j] == ids[k];
+            if (!skip && len + 6 < size) len += snprintf(out + len, size - len, "%s0x%02X", len ? "," : "", ids[k]);
         }
     }
     if (!len) snprintf(out, size, "-");
@@ -108,7 +109,6 @@ static void module_command(const module_t *m, const char *key, const char *value
     }
     if (!value && (strcmp(key, "on") == 0 || strcmp(key, "off") == 0)) {
         module_on[i] = strcmp(key, "on") == 0;
-        modules_sync();
     } else if (!value && strcmp(key, "defaults") == 0) {
         memcpy(m->settings, m->defaults, m->settings_size);  // settings only; on/off stays
     } else if (value && !module_on[i]) {
@@ -121,6 +121,7 @@ static void module_command(const module_t *m, const char *key, const char *value
             return;
         }
     }
+    modules_sync();  // on or off, or a setting that changes which frames the module takes
     if (!value || !carsim_setting(m, key)) settings_changed();
     print_module(m);
 }

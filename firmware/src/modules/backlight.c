@@ -11,10 +11,10 @@
 #define LIGHT_ID  0x0D
 #define LIGHT_LEN 4
 #define LIGHT_MAX 100  // the car's higher values (bench: 0x7E) are clamped
-#define STEPS     0xFF  // carlevel value: step through car_steps
-#define STEP_MS   3000
+#define BREATH_MS 4000  // carsim breathing: 0 to 100 and back in this time
 
 enum { FOLLOW, FIXED };
+enum { CAR_FIXED, CAR_BREATHING };
 enum { FRAME_ID, FRAME_MQB };
 
 typedef struct {
@@ -27,10 +27,10 @@ static backlight_settings_t s;
 static const backlight_settings_t defaults = {FOLLOW, 0, LIGHT_MAX};
 
 // Carsim settings live in RAM only, like the carsim mode: never saved, back to these at start-up.
-static uint8_t carlevel = STEPS;      // brightness the car sends, or STEPS
-static uint8_t carframe = FRAME_MQB;  // send 0x0D as the ID does, or already in the MQB format
+static uint8_t carmode = CAR_BREATHING;  // the car's brightness: carfixed, or up and down
+static uint8_t carfixed = LIGHT_MAX;     // brightness the car sends in carmode fixed
+static uint8_t carframe = FRAME_MQB;     // send 0x0D as the ID does, or already in the MQB format
 static const uint8_t ids[] = {LIGHT_ID};
-static const uint8_t car_steps[] = {100, 50, 11, 0};
 
 static volatile uint8_t car_level = LIGHT_MAX;  // last valid byte 0 from the car; full until then
 static int carsim_last = -1;                     // last brightness carsim reported
@@ -62,8 +62,11 @@ static void observe(const lin_frame_t *f) {
 
 static int carsim(uint8_t id, uint8_t *data) {
     (void)id;
-    uint8_t b = carlevel;
-    if (b == STEPS) b = car_steps[time_us_32() / (STEP_MS * 1000u) % count_of(car_steps)];
+    uint8_t b = carfixed;
+    if (carmode == CAR_BREATHING) {
+        uint32_t t = time_us_32() / 1000 % BREATH_MS, half = BREATH_MS / 2;
+        b = (uint8_t)((t < half ? t : BREATH_MS - t) * LIGHT_MAX / half);
+    }
     if (b != carsim_last) {
         printf("backlight: car brightness %u\n", b);
         carsim_last = b;
@@ -82,9 +85,8 @@ static void load(void) {
 }
 
 static void print(void) {
-    printf(" mode=%s min=%u level=%u carlevel=", s.mode == FIXED ? "fixed" : "follow", s.min, s.level);
-    if (carlevel == STEPS) printf("steps");
-    else printf("%u", carlevel);
+    printf(" mode=%s min=%u level=%u", s.mode == FIXED ? "fixed" : "follow", s.min, s.level);
+    printf(" carmode=%s carfixed=%u", carmode == CAR_FIXED ? "fixed" : "breathing", carfixed);
     printf(" carframe=%s", carframe == FRAME_ID ? "id" : "mqb");
 }
 
@@ -105,15 +107,18 @@ static const char *set(const char *key, const char *v) {
         if (!parse_level(v, &s.min)) return "min is 0-100";
     } else if (strcmp(key, "level") == 0) {
         if (!parse_level(v, &s.level)) return "level is 0-100";
-    } else if (strcmp(key, "carlevel") == 0) {
-        if (strcmp(v, "steps") == 0) carlevel = STEPS;
-        else if (!parse_level(v, &carlevel)) return "carlevel is steps or 0-100";
+    } else if (strcmp(key, "carmode") == 0) {
+        if (strcmp(v, "fixed") == 0) carmode = CAR_FIXED;
+        else if (strcmp(v, "breathing") == 0) carmode = CAR_BREATHING;
+        else return "carmode is fixed or breathing";
+    } else if (strcmp(key, "carfixed") == 0) {
+        if (!parse_level(v, &carfixed)) return "carfixed is 0-100";
     } else if (strcmp(key, "carframe") == 0) {
         if (strcmp(v, "id") == 0) carframe = FRAME_ID;
         else if (strcmp(v, "mqb") == 0) carframe = FRAME_MQB;
         else return "carframe is id or mqb";
     } else {
-        return "settings are mode, min, level, carlevel, carframe";
+        return "settings are mode, min, level, carmode, carfixed, carframe";
     }
     return NULL;
 }
@@ -122,8 +127,9 @@ static const char *const help[] = {
     "mode follow|fixed",
     "min 0-100             follow: min brightness",
     "level 0-100           fixed: fixed brightness",
-    "carlevel steps|0-100  carsim: steps = 100, 50, 11, 0 every 3 s",
-    "carframe id|mqb       carsim: backlight frame sent by the module",
+    "carmode fixed|breathing  carsim: car brightness: fixed, or breathing from 0 to 100 and back",
+    "carfixed 0-100           carsim: fixed: fixed car brightness",
+    "carframe id|mqb          carsim: backlight frame sent by the module",
     NULL,
 };
 

@@ -36,10 +36,23 @@ function header() {
 }
 
 /** Every log line with its date and time, as received. */
-export function exportText() {
+function logText() {
   const lines = header();
   for (const e of store.log) lines.push(`${isoLocal(e.t)}  ${e.text}`);
+  return lines.join('\n') + '\n';
+}
+
+export function exportText() {
   const name = `lin-log-${stampForFile()}.txt`;
-  download(name, [lines.join('\n') + '\n'], 'text/plain');
+  download(name, [logText()], 'text/plain');
   store.toast('success', t.toasts.exported(name));
+}
+
+export async function copyText() {
+  try {
+    await navigator.clipboard.writeText(logText());
+    store.toast('success', t.toasts.copied(store.log.length));
+  } catch {
+    store.toast('error', t.toasts.copyFailed);
+  }
 }

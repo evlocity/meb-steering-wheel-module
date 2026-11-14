@@ -3,10 +3,27 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-// Written by core0, read by core1.
-extern volatile bool g_block_c2w;  // car->wheel mirroring suppressed, wheel side held recessive
-// Set by core0 once UART1 is loaded, cleared by core1 when UART1 goes idle.
-extern volatile bool g_inject;     // wheel TXD follows PIN_INJECT (UART1 TX)
+// Core0's instructions to core1's repeater. One byte each, so writing one never touches
+// another; core1's loop reads all four at once as `any`.
+typedef union {
+    struct {
+        // Car->wheel mirroring suppressed, wheel side held recessive. Set and cleared by core0.
+        volatile bool block_c2w;
+        // Wheel TXD follows PIN_INJECT (UART1 TX). Set by core0 once UART1 is loaded, cleared by
+        // core1 when UART1 goes idle.
+        volatile bool inject;
+        // Relayed frame: nothing is mirrored, so the wheel's response stays off the car side.
+        // Set by core0 at the PID; cleared by core0 once that response is in, or by core1
+        // RELAY_MAX_US after g_relay_since.
+        volatile bool relay;
+        // Car TXD follows PIN_INJECT: the adapter answers the car. Set and cleared like inject.
+        volatile bool answer;
+    };
+    volatile uint32_t any;
+} bridge_ctl_t;
+
+extern bridge_ctl_t g_bridge;
+extern volatile uint32_t g_relay_since;  // time_us_32() at the PID; written before g_bridge.relay
 
 // Operation mode carsim only: wheel side held dominant while set (the LIN break).
 extern volatile bool g_carsim_break;

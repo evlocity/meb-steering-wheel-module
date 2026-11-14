@@ -24,6 +24,13 @@
 #define RELEASE_US        20     // both sides recessive this long -> direction unlocked
 // UART0 flags the PID mid stop bit; wait one bit so the wheel sees a full stop bit first.
 #define INJECT_DELAY_US   (1000000 / LIN_BAUD)
+// Relayed frames (module.h): the adapter answers the car like a slave, 1.5 bit times after the
+// PID's stop bit. The wheel's own response is kept off the car side for at most as long as LIN
+// allows 8 data bytes to take (1.4 x 90 bit times), and a response older than
+// RELAY_FRESH_US is not sent any more.
+#define ANSWER_DELAY_US   (2 * 1000000 / LIN_BAUD)
+#define RELAY_MAX_US      6800
+#define RELAY_FRESH_US    150000
 #define BYPASS_IDLE_US    300    // bus must be recessive this long before opening the bypass
 #define BUS_IDLE_SLEEP_MS 4000   // LIN 2.x bus-idle timeout
 #define WATCHDOG_MS       100

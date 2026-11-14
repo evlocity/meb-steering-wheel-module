@@ -5,9 +5,11 @@ retrofitted MQB physical button set (J453, e.g. `3G0 959 442 S/AF`). It is
 transparent for all LIN traffic except one frame: the **`0x0D` light frame**, which
 it rewrites into the format the MQB buttons expect. Because it only rewrites frames
 the car actually sends, the backlight is on exactly while LIN traffic flows and
-goes dark when the bus sleeps.
+goes dark when the bus sleeps. Optionally it also changes the buttons' two press frames,
+to remap buttons.
 
-The firmware is built from **modules**: the light-frame rewrite is the first one, and
+The firmware is built from **modules**: the light-frame rewrite is the first one, a
+**button remap** (the car gets another button than the one pressed) is the second, and
 more can be added. Besides normal operation it has a **passive** operation mode (bypass
 closed, the adapter only listens and logs over USB) for the first bring-up in the car,
 and a **carsim** operation mode in which the board plays the car, so the buttons can be
@@ -109,8 +111,11 @@ init and final XOR `0xFF`) over bytes 1–7 followed by one secret byte, picked 
 
 The `0x0F` table fits all 75 different payloads in `capture2.txt` (key presses included)
 and the bench trace from another car; the `0x11` table fits all 54 in `capture2.txt`.
-`0x0E` has no CRC, only the counter. The adapter doesn't need this: it only rewrites
-`0x0D`. Faking key frames would.
+`0x0E` has no CRC, only the counter. The adapter doesn't need the tables: the backlight
+module only rewrites `0x0D`, and the buttons module changes `0x0F` without them. A CRC is
+linear, so the change in bytes 1–7 gives the change in byte 0 whatever the secret byte is
+(checked on every pair of `0x0F` payloads in `capture2.txt` that share a counter value).
+Making up key frames from nothing would need the table.
 
 ### Why the LIN wire must be cut
 
@@ -157,9 +162,10 @@ the default 48 MHz, see "Processor speed" in §4; a LIN bit at 19.2 kbit/s is 52
 
 Headers, master-published data, slave responses, diagnostics (`0x3C`/`0x3D`) and
 wake-up pulses pass through with sub-µs latency. The car sees exactly what it sees
-today, so there is nothing to trip DTCs or response timeouts.
+today, so there is nothing to trip DTCs or response timeouts. The one exception is a
+button frame with a remap, which the adapter answers itself (§2.5).
 
-### 2.2 The only modification: frame `0x0D`
+### 2.2 The backlight rewrite: frame `0x0D`
 
 Core 0 decodes the car side with UART0 (break detection, sync, PID). When the PID
 is `0x0D`:
@@ -210,6 +216,37 @@ are in normal mode and the bus is idle, and only then starts the bridge (running
 the bridge with the bypass closed would latch the bus low).
 
 The SIG line (ACC on/off) never goes through the adapter.
+
+### 2.5 Relayed frames: the button remap
+
+The buttons answer the press frames `0x0E` and `0x0F` themselves, so those can't be
+replaced the way `0x0D` is: the response starts before its content is known, and `0x0F`
+even starts with a CRC over the bytes that follow. Passing the response on a few bytes
+late would work for `0x0E` only, and it eats into the time LIN allows a response.
+
+So for a frame that has a remap, the adapter answers the car in the wheel's place, one
+poll late:
+
+1. At the PID, core 1 stops mirroring in both directions (`relay`), so the wheel's own
+   response stays off the car side.
+2. If the wheel answered the previous header for this ID, the buttons module changes
+   that response (key code, Travel Assist bit, the `0x0F` CRC), and 1.5 bit times after
+   the PID's stop bit the adapter sends it to the car through UART1 and the car-side
+   TXD (`answer`), with a new checksum. The car sees a slave that answers promptly.
+3. Meanwhile a second receiver, a PIO UART on the wheel-side RXD, takes in the wheel's
+   response to this header and holds it for the next one. Mirroring resumes when that
+   response is complete, at the latest 6.8 ms after the PID (LIN's limit for 8 bytes).
+
+Every response reaches the car once, in order and with its own counter, 30 ms later than
+it would have (the frames repeat every 30 ms). If the wheel didn't answer, or its checksum
+was wrong, the car gets no answer to the next header, so errors still show up as missing
+responses. A held response older than 150 ms is dropped. The first header after a frame
+is taken goes unanswered once (there is nothing held yet); handing a frame back skips one
+counter value.
+
+Only the frames a remap involves are taken: a remap between two wheel keys leaves the
+cruise frame `0x0F` on the plain bit-level bridge, and with no remap set nothing changes
+at all. The module and its settings are in §4.
 
 ---
 
@@ -457,13 +494,14 @@ Swapping the original harness back restores stock.
 | [`src/lin.h`](firmware/src/lin.h) | PID parity, classic/enhanced checksum, frame type. |
 | [`src/main.c`](firmware/src/main.c) | Start-up, operation mode, processor speed, sleep, watchdog. |
 | [`src/bridge.c`](firmware/src/bridge.c) | Core 1: bit-level repeater (normal), wheel-side driver (carsim). |
-| [`src/bus.c`](firmware/src/bus.c) | Car-side frame decoder (UART0 IRQ), module hooks, frame rewrite, log. |
+| [`src/bus.c`](firmware/src/bus.c) | Car-side frame decoder (UART0 IRQ), module hooks, frame rewrite, relayed frames with their wheel-side receiver (PIO), log. |
 | [`src/carsim.c`](firmware/src/carsim.c) | Operation mode carsim: master schedule and the guard. |
 | [`src/settings.c`](firmware/src/settings.c) | Operation mode, processor speed and module settings in flash. |
 | [`src/console.c`](firmware/src/console.c) | USB commands and status. |
 | [`src/led.c`](firmware/src/led.c) | The module's RGB LED: flashes at start-up, on connect and after a save. |
 | [`src/module.h`](firmware/src/module.h), [`src/modules.c`](firmware/src/modules.c) | Module interface and the list of modules. |
 | [`src/modules/backlight.c`](firmware/src/modules/backlight.c) | Backlight module: the `0x0D` rewrite. |
+| [`src/modules/buttons.c`](firmware/src/modules/buttons.c) | Buttons module: the button remap in `0x0E` and `0x0F`, and the list of buttons. |
 
 Build (this machine has Pico SDK 2.3.1 in `C:\Users\Windows\pico-sdk`, ARM GCC 14.2,
 CMake, Ninja and a prebuilt picotool; `PICO_SDK_PATH` and `picotool_DIR` are set as
@@ -518,6 +556,13 @@ C 0D 0B 7F 0B 3F 1E   -> W 0B F9 FF 3F AE
 (`1E` is the checksum from waldo22's capture. PID parity and the enhanced-checksum
 code were checked against all three captured `0x0D` frames.)
 
+A button frame the buttons module changed shows what the car got, then what the wheel
+sent (here View, `23`, sent as OK, `07`):
+
+```
+C 8E 8A 07 00 01 A0 00 00 00 3E   <- W 8A 23 00 01 A0 00 00 00 22
+```
+
 Before it sleeps, the adapter prints the frames it still has buffered, then
 `sleep: go-to-sleep command` (the car sent `0x3C`) or `sleep: bus idle` (no traffic for 4 s).
 
@@ -541,14 +586,14 @@ run: `cpu` saves only the new speed to flash (the stored mode and module setting
 they are; other unsaved changes carry over) and restarts the board.
 
 Each feature is a **module** that can be switched on and off and has its own settings.
-What a module does depends on the operation mode: in `normal` it replaces the frames it owns
-on the wheel side, in `passive` it only watches, and in `carsim` it sends its frames the
-way the car would.
+What a module does depends on the operation mode: in `normal` it changes the frames it owns
+(what the wheel gets from the car, or what the car gets from the wheel), in `passive` it
+only watches, and in `carsim` it sends its frames the way the car would.
 
 A module that is **off is unloaded** and does nothing: none of its code runs (no rewrite, no
 watching, no carsim frames), its frames pass through unchanged, carsim drops its frames at
 once, and its settings can't be changed until it is on again. Switching it on loads it
-fresh, without whatever it had seen before it was switched off. There is one module so far:
+fresh, without whatever it had seen before it was switched off. There are two modules:
 
 **`backlight`** (on by default): the button backlight, frame `0x0D`.
 
@@ -557,11 +602,60 @@ fresh, without whatever it had seen before it was switched off. There is one mod
 | `mode follow\|fixed` | `follow` | `follow` copies the car's brightness (byte 0, clamped to 100); `fixed` always sends `level`. |
 | `min 0-100` | `0` | Lowest brightness in `follow` mode, to keep the buttons faintly lit when the car sends 0. |
 | `level 0-100` | `100` | Brightness in `fixed` mode. |
-| `carlevel steps\|0-100` | `steps` | Carsim: the brightness the simulated car sends. `steps` cycles 100, 50, 11, 0 every 3 s. Not saved (see below). |
+| `carmode fixed\|breathing` | `breathing` | Carsim: the brightness the simulated car sends. `breathing` goes from 0 to 100 and back, 4 s for the round trip; `fixed` holds `carfixed`. Not saved (see below). |
+| `carfixed 0-100` | `100` | Carsim: the brightness in `carmode fixed`. Not saved (see below). |
 | `carframe id\|mqb` | `mqb` | Carsim: send `0x0D` as the ID does (`b 7F b 3F`, for a second board), or as this module rewrites it (`b F9 FF 3F`, buttons straight on J2). Not saved (see below). |
 
 The carsim settings are never saved, like the carsim mode itself: they start at their
 defaults after every restart, and changing them is no unsaved change.
+
+**`buttons`** (on by default, no remaps): the car gets another button than the one pressed
+on the wheel. Every button is a setting, and its value is the button the car gets instead,
+or `none`:
+
+```
+buttons view ok        the View button now works as OK
+buttons view none      View is View again
+buttons defaults       no remaps at all
+```
+
+| Button | Frame | Code | | Button | Frame | Code |
+|---|---|---|---|---|---|---|
+| `menu-right` | `0x0E` | `02` | | `view` | `0x0E` | `23` |
+| `menu-left` | `0x0E` | `03` | | `heat` | `0x0E` | `25` |
+| `up` | `0x0E` | `04` | | `radar` | `0x0E` | `0C` |
+| `down` | `0x0E` | `05` | | `set` | `0x0F` | `81` |
+| `ok` | `0x0E` | `07` | | `cruise-up` | `0x0F` | `82` |
+| `vol-up` | `0x0E` | `10` | | `cruise-down` | `0x0F` | `84` |
+| `vol-down` | `0x0E` | `11` | | `res` | `0x0F` | `88` |
+| `next` | `0x0E` | `15` | | `distance` | `0x0F` | `B0` |
+| `previous` | `0x0E` | `16` | | `travel-assist` | both | `74` + bit |
+| `voice` | `0x0E` | `19` | | | | |
+
+`radar` (code `0C`, from build 10) is not in `capture2.txt`: it was found on another button
+set.
+
+* Any button can be sent as any other, also across the two frames and to or from Travel
+  Assist. A remap is not followed further (`view ok` plus `ok up` makes View an OK), so two
+  buttons can be swapped.
+* Only the key code changes (and for Travel Assist its bit, with the `0x0F` CRC adjusted).
+  The counters and all other bytes stay the wheel's own.
+* In `normal` the module takes a frame only while a remap involves it, and the adapter then
+  answers the car for the wheel, one poll (30 ms) late: see §2.5. A remap across the frames
+  shows up to 20 ms later still. In `carsim` the board is the car, so its log shows the
+  remapped frame at once (bench test with one board). `passive` never remaps.
+* A press seen in one frame stops counting in the other frame 150 ms after it was last
+  reported, so a button can't stay pressed when its frame stops coming.
+* The 0/1 cruise switch is the SIG wire, not LIN, so it can't be remapped.
+
+**To add a button** (another button set with keys that aren't listed): press it and read
+its code from the log, where the console app names it `0x0E key 1A` or `0x0F key 90`. Add a
+line to the list in [`modules/buttons.c`](firmware/src/modules/buttons.c) with the next free
+slot number, a name, the frame and the code. The slot is what a saved remap refers to, so
+never change or reuse one; the list holds 47. The console app shows the new button without
+changes, named after the firmware name (`mode-left` becomes "Mode left"). To name it
+elsewhere too, add it to `buttons.keys0E`/`keys0F` (log and Button presses card) and
+`modules.settingNames.buttons` (remap list) in [`en.ts`](webapp/src/i18n/en.ts).
 
 Commands, in the same USB terminal:
 
@@ -576,6 +670,7 @@ Commands, in the same USB terminal:
 | `backlight on\|off` | Load or unload the module. |
 | `backlight min 10` | Change a setting (only while the module is on). |
 | `backlight defaults` | That module's settings back to its defaults; on/off stays. |
+| `buttons view ok` | Remap a button; `buttons view none` removes it. The other module commands work the same (`buttons`, `buttons on\|off`, `buttons defaults`). |
 | `save` | Keep the current settings, operation mode (not carsim) and processor speed in flash. No restart. The only command that writes flash. |
 | `revert` | Undo unsaved module changes: every module back to the settings in flash. The operation mode and speed stay as they are for this run. |
 | `defaults` | Every module back to its defaults, saved to flash (the stored mode and speed stay), then a restart (`defaults: saved, restarting`). |
@@ -583,14 +678,16 @@ Commands, in the same USB terminal:
 Module changes apply immediately, so values like `backlight min` can be tried out live, and
 only stick after `save`. The same goes for a mode or speed change: `status` shows
 `settings: not saved` until `save`. A save pauses the car-side receiver for about 50 ms (the flash
-erase), so a frame that passes then goes to the wheel unchanged. Example status:
+erase), so a frame that passes then goes to the wheel unchanged, and a button frame goes
+to the car as the wheel sent it, without its remap. Example status:
 
 ```
-firmware: lin_light_bridge build 8
+firmware: lin_light_bridge build 11
 hardware: A
 mode: normal
 cpu: 48 MHz
-backlight: on mode=follow min=0 level=100 carlevel=steps carframe=mqb
+backlight: on mode=follow min=0 level=100 carmode=breathing carfixed=100 carframe=mqb
+buttons: on menu-right=none menu-left=none up=none down=none ok=none vol-up=none vol-down=none next=none previous=none voice=none view=ok heat=none radar=none set=none cruise-up=none cruise-down=none res=none distance=none travel-assist=none
 settings: saved
 ```
 
@@ -618,11 +715,24 @@ so it has to be `__not_in_flash_func` and quick. Give it a `load` hook if it kee
 changing `module_on[]`, call `modules_sync()`; it runs the `load` hooks and hands the
 frames to the modules that are on.
 
-Example `modules` output:
+`rewrite` is for frames the car fills in. For frames the wheel answers, a module lists
+`relay_ids` and gets each response in its `relay` hook, to change in place before the
+adapter sends it to the car (§2.5). Its `relays` hook says whether it wants a frame right
+now, so a module without anything to change leaves the frame alone.
+
+A module whose settings each pick one of its other settings, like the button remap,
+describes them all with one help line: `* none|*  <description>`. `*` as the key stands
+for every setting, `*` among the options for the other settings' names. The console app
+then shows the settings as a list of select boxes, with the plain option (`none`) as the
+empty choice.
+
+Example `modules` output (the buttons module lists the frames it takes right now, `-`
+without a remap):
 
 ```
-modules: 1 of 1 loaded
+modules: 2 of 2 loaded
   backlight  on   0x0D         MQB format
+  buttons    on   0x0E         button remap
 ```
 
 ### Console app
@@ -667,8 +777,12 @@ shows the board's firmware version and, from build 8, its hardware type. The pag
   visible, greyed out, as last seen while no board is connected. **All defaults** (asks
   to confirm) sits next to the title. Below the cards, the footer turns orange while there
   are unsaved changes, with **Reset** (undo them) and **Save to flash**;
+* the **buttons** module as a list of the wheel's buttons, each with a select box for the
+  button the car gets instead. Empty means no remap; a remapped row is highlighted. A pick
+  applies at once, like every module setting;
 * the backlight byte received from the car (or simulated in carsim) and what the wheel receives;
-* the last button pressed, named from `capture2.txt`;
+* the last button pressed, named from `capture2.txt`. A remapped press shows both, as
+  `View → OK`: the button on the wheel, then what the car got;
 * frame rates, checksum errors (including the E2E CRC of `0x0F` and `0x11`, see
   "Frame reference" in §1) and missing responses per frame ID;
 * the log, with a filter, pause and **Export log**, which saves every line with date
@@ -686,7 +800,9 @@ module settings survive the update; unsaved changes don't.
 
 After a mode or speed change or an update, the page waits for the board and reconnects. If the
 browser doesn't reconnect by itself, click **Reconnect**. **Demo** runs a simulated
-board, so the page can be tried without hardware; firmware updates need a real board.
+board, so the page can be tried without hardware; firmware updates need a real board. The
+demo presses random buttons, and ones with a remap more often, so a new remap shows within
+seconds.
 Close other serial terminals first:
 only one program can have the port open.
 
@@ -698,8 +814,9 @@ carsim has to be picked again. The bypass stays closed and the
 bridge never starts. Every 20 ms it sends one frame on J2: in turn the frames the
 modules send as the car (the backlight module: `0x0D`), then header-only polls for the
 buttons' press frames `0x0E` and `0x0F` (PIDs `0x8E`, `0xCF`). With the backlight module's
-defaults, byte 0 steps through 100, 50, 11, 0 every 3 s, logged as
-`backlight: car brightness 50`; `backlight carlevel 0-100` holds it at one level. All frames,
+defaults, byte 0 breathes: from 0 up to 100 and back down in 4 s, each new value logged as
+`backlight: car brightness 50`. `backlight carmode fixed` holds it at `backlight carfixed`
+(0-100) instead. All frames,
 button responses included, show up in the normal `C …` log. A `sleep: bus idle` line
 means its own frames never reached the bus, usually because there is no 12 V on KL30.
 
@@ -708,6 +825,10 @@ means its own frames never reached the bus, usually because there is no 12 V on 
 * Two boards: `backlight carframe id` makes this board play the car for a second board in
   `mode normal`, which then does the rewrite.
 * `backlight off` leaves `0x0D` out of the schedule.
+* With a button remap set, the board takes the buttons' frames the way the car would get
+  them: the log shows the remapped frame, with `<- W` and what the wheel sent after it. So
+  a remap can be tried with one board; the answering described in §2.5 only runs in
+  `mode normal`.
 
 Guard against another master on the bus: after start-up the board listens for 1 s
 and only sends if the bus stays quiet. Once running, any break it didn't send itself
@@ -739,16 +860,25 @@ All bench steps: 12 V supply, USB through the isolator (see §3), wiring as in �
 
 1. **Bench, buttons** (one board, `mode carsim`, backlight module defaults): `status` should
    show the board's own hardware type (`hardware: A` on rev A, `hardware: B` on rev B). The buttons
-   should light and dim in four steps as byte 0 changes. Press every button and check
+   should fade up and down every 4 s as byte 0 changes (`carmode breathing`), and hold a
+   level with `backlight carmode fixed` and `backlight carfixed 40`. Press every button and check
    that the `C 8E` / `C CF` lines change (`capture2.txt` lists the codes). This tests
-   the wheel side, U3's master pull-up and the MQB payload.
+   the wheel side, U3's master pull-up and the MQB payload. Then set a remap
+   (`buttons view ok`) and press View: the line reads `C 8E … 07 …   <- W … 23 …`, and
+   the console app shows `View → OK`.
 2. **Bench, bridge** (two boards, or a USB-LIN tester as the car): the car board runs
    `mode carsim` with `backlight carframe id`. The tested board runs `mode passive` first:
    its log should decode `0x0D`/`0x8E`/`0xCF`. Then `mode normal`: its log shows
-   `C 0D 64 7F 64 3F … -> W 64 F9 FF 3F …`, the buttons light and dim in steps, and
+   `C 0D 64 7F 64 3F … -> W 64 F9 FF 3F …`, the buttons fade up and down, and
    presses from the `0x8E` polls reach the car board's log unchanged. Scope both
    halves: header delay of a few µs (two transceiver delays), and on the wheel side a
-   full-length PID stop bit before the injected response starts.
+   full-length PID stop bit before the injected response starts. Then the same with a
+   remap on the tested board (first between two wheel keys, then one that involves a
+   cruise key): the car board's log shows the remapped button with a good checksum and
+   CRC, every `0x8E`/`0xCF` poll still gets its answer (the console app's missing-response
+   count stays where it was after the first poll), and on the scope the car side shows
+   the adapter's answer about 1.5 bit times after the PID while the wheel's own response
+   only appears on the wheel side.
 3. **Car, passive** (`mode passive`, USB through an isolator, see §3): install, log a full drive
    cycle. Move the brightness setting in the car from minimum to maximum, then switch
    the headlights on and off, and note byte 0 of each `C 0D` line. If it follows the
@@ -757,7 +887,8 @@ All bench steps: 12 V supply, USB through the isolator (see §3), wiring as in �
    cold wake-up and look for `0x3C` frames addressed to J453 (NAD `0x0A`), see §6.
 4. **Car, bridge** (`mode normal`): verify every button, heated wheel, Travel Assist
    + hands-on detection, no new DTCs (scan with VCDS/OBDeleven before and after), and
-   the backlight going dark after lock.
+   the backlight going dark after lock. Leave the button remaps empty for this step, then
+   add them one at a time, a remap between two wheel keys first, and repeat the checks.
 5. Tune `backlight min` (live, then `save`) if the buttons are too dim at night.
 
 ## 6. Open questions / risks
@@ -781,6 +912,14 @@ All bench steps: 12 V supply, USB through the isolator (see §3), wiring as in �
   out, the wheel sees a slightly shortened break. It is still valid (slaves accept
   ≥ 11 bits) as long as the schedule gap after `0x0D` is ≥ ~2 bit times. Verify on
   the scope in step 2.
+* **Button remap** (§2.5) has only run in tests on a PC so far: the module's logic for
+  every pair of buttons, and the console app against the demo board. Not yet seen on a
+  board: the wheel-side receiver, the adapter's answer to the car and its timing. While a
+  remap involves a frame, the car talks to the adapter for that frame, 30 ms behind the
+  buttons, and the first header after start-up or wake-up gets no answer once. A remap
+  that involves a cruise key or Travel Assist puts the adapter in the path of the cruise
+  frame `0x0F` (counter and CRC stay the wheel's own, only the key changes). A remap
+  between two wheel keys leaves that frame alone, so try those first.
 * Airbag work: disconnect the 12 V battery, wait, and follow the removal steps from
   the thread. The adapter must not sit in front of or be able to foul the airbag or
   clock spring. Unlatching the airbag can sound the horn until both sides are free;

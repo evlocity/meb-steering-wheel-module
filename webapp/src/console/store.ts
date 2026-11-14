@@ -46,6 +46,7 @@ export interface FrameStat {
   period: number | null;
   data: number[];
   wheel: number[] | null;
+  fromWheel: number[] | null; // what the wheel sent, when the adapter changed it for the car
   check: FrameCheck;
   bad: number;
   noResponse: number;
@@ -60,13 +61,14 @@ export interface Light {
 }
 
 export interface KeyPress {
-  name: string;
+  name: string; // the button the car got
   at: number;
+  wheel?: string; // the button pressed on the wheel, when the buttons module sent another one
 }
 
 /** One setting of a module, as the firmware's `<module>` help describes it. */
 export interface SettingHelp {
-  spec: string; // e.g. "follow|fixed", "0-100", "steps|0-100"
+  spec: string; // e.g. "follow|fixed", "0-100", "none|*"
   desc: string;
 }
 
@@ -156,6 +158,11 @@ class ConsoleStore {
   private held0E = 0;
   private held0F = KEY_0F_IDLE;
   private heldTA = false;
+  // What the wheel itself reports: the same as the car side unless the buttons module remaps.
+  private wheel0E = 0;
+  private wheel0F = KEY_0F_IDLE;
+  private wheelTA = false;
+  private lightChangedAt: { car?: number; frame?: number } = {};
   private rate: number[] = [];
   private dirty = true;
   private listeners = new Set<() => void>();
@@ -335,6 +342,9 @@ class ConsoleStore {
     this.heldTA = false;
     this.held0E = 0;
     this.held0F = KEY_0F_IDLE;
+    this.wheelTA = false;
+    this.wheel0E = 0;
+    this.wheel0F = KEY_0F_IDLE;
     this.helpSection = null;
     this.lastModuleLine = null;
     this.lastHelpKey = null;
@@ -403,6 +413,7 @@ class ConsoleStore {
     } else {
       this.helpSection = null;
       kind = this.onMessage(line);
+      if (kind === 'light') routine = this.fading('car'); // the simulated car's brightness
     }
     this.addLog(line, kind, routine, desc);
     this.changed();
@@ -555,9 +566,28 @@ class ConsoleStore {
     }
   }
 
-  private keyPress(name: string, at: number) {
-    this.lastKey = { name, at };
-    this.recentKeys = [{ name, at }, ...this.recentKeys].slice(0, 10);
+  /**
+   * True if this brightness also changed within the last second: a fade (car sim breathing), which
+   * "Events only" hides, and not a single change.
+   */
+  private fading(what: 'car' | 'frame') {
+    const now = performance.now();
+    const fading = now - (this.lightChangedAt[what] ?? -Infinity) < 1000;
+    this.lightChangedAt[what] = now;
+    return fading;
+  }
+
+  private keyPress(name: string, at: number, wheel?: string) {
+    this.lastKey = { name, at, wheel };
+    this.recentKeys = [this.lastKey, ...this.recentKeys].slice(0, 10);
+  }
+
+  /** The button held on the wheel itself right now, null if none. */
+  private wheelKey(): string | null {
+    if (this.wheelTA || this.wheel0E === KEY_0E_TA) return t.buttons.travelAssist;
+    if (this.wheel0E) return KEYS_0E[this.wheel0E] ?? t.buttons.unknownKey('0x0E', hex(this.wheel0E));
+    if (this.wheel0F !== KEY_0F_IDLE) return KEYS_0F[this.wheel0F] ?? t.buttons.unknownKey('0x0F', hex(this.wheel0F));
+    return null;
   }
 
   private onFrame(line: string): { kind: LogKind; routine: boolean; desc?: string } {
@@ -566,7 +596,7 @@ class ConsoleStore {
     const now = performance.now();
     let s = this.frames.get(f.id);
     if (!s) {
-      s = { id: f.id, pid: f.pid, name: FRAME_NAMES[f.id] ?? '', count: 0, at: 0, period: null, data: [], wheel: null, check: 'ok', bad: 0, noResponse: 0 };
+      s = { id: f.id, pid: f.pid, name: FRAME_NAMES[f.id] ?? '', count: 0, at: 0, period: null, data: [], wheel: null, fromWheel: null, check: 'ok', bad: 0, noResponse: 0 };
       this.frames.set(f.id, s);
     }
     if (s.at) {
@@ -578,6 +608,7 @@ class ConsoleStore {
     s.pid = f.pid;
     s.data = f.data;
     s.wheel = f.wheel;
+    s.fromWheel = f.fromWheel;
     s.check = f.check;
     if (f.check === 'no response') s.noResponse++;
     this.total++;
@@ -601,7 +632,7 @@ class ConsoleStore {
       const sim = this.mode === 'carsim' && this.carBrightness != null;
       const car = sim ? this.carBrightness! : d[0];
       if (this.light.car !== car || this.light.wheel !== wheel[0]) {
-        routine = false;
+        if (!this.fading('frame')) routine = false;
         kind ||= 'light';
       }
       this.light = {
@@ -615,11 +646,22 @@ class ConsoleStore {
     // Key changes become PRESS / RELEASE events. A damaged frame could fake one, so only good frames count.
     const events: string[] = [];
     const press = (name: string) => {
-      this.keyPress(name, wallNow);
-      events.push(t.describe.press(name));
+      // A frame the adapter changed carries a button other than the one held on the wheel.
+      const wheel = f.fromWheel ? this.wheelKey() : null;
+      const remapped = wheel != null && wheel !== name;
+      this.keyPress(name, wallNow, remapped ? wheel : undefined);
+      events.push(remapped ? t.describe.pressRemapped(name, wheel) : t.describe.press(name));
     };
     const name0E = (c: number) => KEYS_0E[c] ?? t.buttons.unknownKey('0x0E', hex(c));
     const name0F = (c: number) => KEYS_0F[c] ?? t.buttons.unknownKey('0x0F', hex(c));
+    const w = f.fromWheel ?? d; // the wheel's own frame: the same one unless the adapter changed it
+    if (f.check === 'ok' && w.length >= 4) {
+      if (f.id === 0x0e) this.wheel0E = w[1];
+      if (f.id === 0x0f) {
+        this.wheel0F = w[2];
+        this.wheelTA = (w[3] & 0x40) !== 0;
+      }
+    }
     if (f.id === 0x0e && d.length >= 4 && f.check === 'ok') {
       const code = d[1];
       // TA also sets 0x0F byte 3 bit 6, which is where its events come from.

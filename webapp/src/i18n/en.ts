@@ -112,6 +112,37 @@ export const en = {
     saveSettings: 'Save to flash',
     revert: 'Reset',
     revertHint: 'Undo unsaved module changes: back to the settings in flash',
+    // A module whose settings each pick one of the other settings (the firmware's help spec "*"),
+    // shown as a list of select boxes. The text is per module; other modules show the firmware's own.
+    mapHints: {
+      buttons: 'Remap buttons to different ones. Works in normal mode.',
+    } as Record<string, string>,
+    mapSelectLabel: (name: string) => `Sent instead of ${name}`,
+    // How a module's settings are named in its list. A name that isn't listed is shown as the
+    // firmware has it, with dashes as spaces (so a button added to the firmware needs no entry).
+    settingNames: {
+      buttons: {
+        'menu-right': 'Menu right',
+        'menu-left': 'Menu left',
+        up: 'Up',
+        down: 'Down',
+        ok: 'OK',
+        'vol-up': 'Volume +',
+        'vol-down': 'Volume −',
+        next: 'Next track',
+        previous: 'Prev track',
+        voice: 'Voice',
+        view: 'View',
+        heat: 'Wheel heating',
+        radar: 'Radar',
+        set: 'SET',
+        'cruise-up': 'Cruise +',
+        'cruise-down': 'Cruise −',
+        res: 'RES',
+        distance: 'Distance',
+        'travel-assist': 'Travel Assist',
+      },
+    } as Record<string, Record<string, string>>,
   },
 
   backlight: {
@@ -120,7 +151,7 @@ export const en = {
     wheelReceives: 'Wheel receives',
     byte0: (hex: string, detail: string) => `byte 0 = 0x${hex} · ${detail}`,
     rewritten: '(rewritten)',
-    simulated: 'simulated car (backlight carlevel)',
+    simulated: 'simulated car (backlight carmode)',
     moduleInactive: 'The backlight module is inactive, so frame 0x0D passes unchanged.',
     mqbFormat: (bytes: string) => `MQB format (${bytes})`,
     idFormat: (bytes: string) => `ID format (${bytes})`,
@@ -137,6 +168,7 @@ export const en = {
       0x04: 'Up',
       0x05: 'Down',
       0x07: 'OK',
+      0x0c: 'Radar',
       0x10: 'Volume +',
       0x11: 'Volume −',
       0x15: 'Next track',
@@ -154,6 +186,8 @@ export const en = {
       0x81: 'SET',
     } as Record<number, string>,
     unknownKey: (frame: string, code: string) => `${frame} key ${code}`,
+    // A press the buttons module remapped: what the car got, then the button pressed on the wheel.
+    remapped: (wheel: string, car: string) => `${car} (${wheel})`,
   },
 
   bus: {
@@ -192,9 +226,11 @@ export const en = {
   // What a frame line in the log means, shown after it in brackets.
   describe: {
     press: (key: string) => `PRESS ${key}`,
+    pressRemapped: (key: string, wheel: string) => `PRESS ${key} (${wheel})`,
     release: (key: string) => `RELEASE ${key}`,
     held: (key: string) => `${key} held`,
     noKey: 'no key',
+    wheelSent: (keys: string) => `wheel sent ${keys}`,
     brightness: (n: number) => `brightness ${n}`,
     toWheel: (n: number) => `wheel gets ${n}`,
     idFormat: 'ID format',
@@ -232,6 +268,8 @@ export const en = {
     clear: 'Clear',
     export: 'Export log',
     exportHint: 'Every line with date and time, as .txt',
+    copy: 'Copy log',
+    copyHint: 'Every line with date and time, to the clipboard',
     command: 'Command',
     commandPlaceholder: 'Command (e.g. help)',
     send: 'Send',
@@ -246,7 +284,7 @@ export const en = {
   },
 
   export: {
-    header: (when: string) => `# MEB Steering Wheel Adapter log, exported ${when}`,
+    header: (when: string) => `# MEB Steering Wheel Adapter log, ${when}`,
     boardMode: (mode: string, lines: number) => `# board mode: ${mode}, ${lines} lines`,
     unknownMode: 'unknown',
     trimmed: (n: number) => `# the ${n} oldest lines were dropped to save memory`,
@@ -278,6 +316,8 @@ export const en = {
     moduleActive: (module: string, active: boolean) => `${module} is now ${active ? 'active' : 'inactive'}.`,
     boardSays: (text: string) => `The board says: ${text}`,
     exported: (file: string) => `Log exported as ${file}.`,
+    copied: (n: number) => `${n} log lines copied to the clipboard.`,
+    copyFailed: 'Could not copy the log to the clipboard.',
   },
 
   firmware: {

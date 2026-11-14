@@ -82,14 +82,16 @@ export interface ParsedFrame {
   checksum: number | null;
   check: FrameCheck;
   wheel: number[] | null; // what the adapter sent to the wheel instead (0x0D in bridge mode), without checksum
+  fromWheel: number[] | null; // what the wheel sent, when a module changed it for the car (button remap), without checksum
 }
 
-// One firmware log line: "C <PID> <data…> <checksum>" plus "   -> W <data…> <checksum>" for a rewritten 0x0D.
+// One firmware log line: "C <PID> <data…> <checksum>", plus "   -> W <data…> <checksum>" for a
+// rewritten 0x0D or "   <- W <data…> <checksum>" for a button frame the adapter changed.
 export function parseFrameLine(line: string): ParsedFrame | null {
   if (!/^C [0-9A-F]{2}/.test(line)) return null;
-  const [carPart, wPart] = line.slice(2).split('->');
+  const [, carPart, arrow, wPart] = line.slice(2).match(/^(.*?)(?:\s*(->|<-)\s*W(.*))?$/)!;
   const car = parseHex(carPart);
-  const w = wPart ? parseHex(wPart.replace(/^\s*W/, '')) : null;
+  const w = wPart ? parseHex(wPart).slice(0, -1) : [];
   const pid = car[0];
   const id = pid & 0x3f;
   let data: number[] = [];
@@ -108,7 +110,26 @@ export function parseFrameLine(line: string): ParsedFrame | null {
     check = 'no response';
   }
   if (linPid(id) !== pid) check = 'bad parity';
-  return { pid, id, data, checksum, check, wheel: w && w.length > 1 ? w.slice(0, -1) : null };
+  return {
+    pid,
+    id,
+    data,
+    checksum,
+    check,
+    wheel: arrow === '->' && w.length ? w : null,
+    fromWheel: arrow === '<-' && w.length ? w : null,
+  };
+}
+
+/** The buttons a button frame reports as held: 0x0E byte 1, 0x0F byte 2 and its Travel Assist bit. */
+export function heldKeys(id: number, d: readonly number[]): string[] {
+  const keys: string[] = [];
+  if (id === 0x0e && d.length >= 2 && d[1]) keys.push(KEYS_0E[d[1]] ?? t.buttons.unknownKey('0x0E', hex(d[1])));
+  if (id === 0x0f && d.length >= 4) {
+    if (d[2] !== KEY_0F_IDLE) keys.push(KEYS_0F[d[2]] ?? t.buttons.unknownKey('0x0F', hex(d[2])));
+    if (d[3] & 0x40) keys.push(t.buttons.travelAssist);
+  }
+  return keys;
 }
 
 function lightDetail(d: readonly number[], label: (n: number) => string) {
@@ -147,13 +168,10 @@ export function describeFrame(line: string): string | null {
   } else if (f.id === 0x0d && d.length >= 4) {
     parts.push(lightDetail(d, D.brightness));
     if (f.wheel && f.wheel.length >= 4) parts.push(lightDetail(f.wheel, D.toWheel));
-  } else if (f.id === 0x0e && d.length >= 2) {
-    parts.push(d[1] ? D.held(KEYS_0E[d[1]] ?? t.buttons.unknownKey('0x0E', hex(d[1]))) : D.noKey);
-  } else if (f.id === 0x0f && d.length >= 4) {
-    const keys = [];
-    if (d[2] !== KEY_0F_IDLE) keys.push(KEYS_0F[d[2]] ?? t.buttons.unknownKey('0x0F', hex(d[2])));
-    if (d[3] & 0x40) keys.push(t.buttons.travelAssist);
+  } else if ((f.id === 0x0e && d.length >= 2) || (f.id === 0x0f && d.length >= 4)) {
+    const keys = heldKeys(f.id, d);
     parts.push(keys.length ? D.held(keys.join(' + ')) : D.noKey);
+    if (f.fromWheel) parts.push(D.wheelSent(heldKeys(f.id, f.fromWheel).join(' + ') || D.noKey));
   } else if ((f.id === 0x3c || f.id === 0x3d) && d.length === 8) {
     parts.push(...diagDetail(f.id, d));
   }

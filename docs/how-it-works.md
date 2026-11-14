@@ -162,7 +162,10 @@ switches them on, so there are none on the board.
 
 ## Firmware modes, in one line each
 
-- **normal:** bridge plus lights rewrite, as described above.
+- **normal:** bridge plus lights rewrite, as described above. If you set up a button remap
+  (the car gets another button than the one you press), the board also answers the car's
+  two "which button is pressed?" questions itself: it passes on what the buttons answered
+  the time before, 30 ms earlier, with the button swapped.
 - **passive:** K1 stays closed; the board only listens and logs over USB (first test in the car).
 - **carsim:** the board plays the car on the wheel side, so you can test the buttons on the
   bench with just a 12 V supply.

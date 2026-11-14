@@ -5,9 +5,11 @@
 #include "pico.h"
 
 extern const module_t backlight_module;
+extern const module_t buttons_module;
 
 const module_t *const modules[] = {
     &backlight_module,
+    &buttons_module,
 };
 const unsigned module_count = count_of(modules);
 volatile bool module_on[count_of(modules)];
