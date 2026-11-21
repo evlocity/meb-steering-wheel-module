@@ -10,7 +10,9 @@
 #include "hardware/gpio.h"
 #include "hardware/pio.h"
 #include "hardware/sync.h"
+#include "hardware/structs/sio.h"
 #include "hardware/uart.h"
+#include "hardware/watchdog.h"
 #include "module.h"
 #include "pico/stdlib.h"
 
@@ -67,6 +69,20 @@ static uint32_t whl_break;  // PIO flag the program raises instead of pushing a 
 static int wrx_state = ST_IDLE;
 static uint8_t wrx_pid, wrx_len, wrx[LIN_MAX_DATA + 1];
 
+// ---- Trace (debug): pin levels and UART0 reads around one 0x0D rewrite ----------------------
+#define TRACE_PINS 1536
+#define TRACE_UART 256
+#define TRACE_PRE_US 1500
+#define TRACE_POST_US 30000
+typedef struct {
+    uint32_t t;
+    uint32_t v;  // pins: sio gpio_in masked; uart: the DR value with its error bits
+} trace_entry_t;
+static trace_entry_t trace_pins[TRACE_PINS], trace_uart[TRACE_UART];
+static volatile uint32_t trace_uart_n;
+static volatile bool trace_on;
+static volatile uint32_t trace_trigger;  // time_us_32() | 1 of the 0x0D rewrite, 0 = not yet
+
 static void log_push(const log_entry_t *e) {
     uint32_t next = (log_head + 1) % LOG_SIZE;
     if (next == log_tail) {
@@ -94,6 +110,7 @@ static void __not_in_flash_func(begin_rewrite)(const module_t *m, uint8_t pid) {
     while (time_us_32() - t0 < INJECT_DELAY_US) tight_loop_contents();
     for (int i = 0; i < n + 1; i++) uart_get_hw(INJ_UART)->dr = cur.wheel[i];
     g_bridge.inject = true;  // only after UART1 is busy, or core1 would clear it straight away
+    if (trace_on && !trace_trigger) trace_trigger = t0 | 1;
 }
 
 // The car gets no answer when the wheel gave none to the previous header for this ID.
@@ -196,6 +213,12 @@ static void __not_in_flash_func(car_uart_irq)(void) {
     while (uart_is_readable(CAR_UART)) {
         uint32_t dr = uart_get_hw(CAR_UART)->dr;
         last_activity_us = time_us_32();
+        if (trace_on) {
+            trace_entry_t *te = &trace_uart[trace_uart_n % TRACE_UART];
+            te->t = last_activity_us;
+            te->v = dr;
+            trace_uart_n++;
+        }
         if (dr & UART_UARTDR_BE_BITS) {
             // Our own carsim break lands here ~10 bits after it starts; any other is a real master.
             if (time_us_32() - own_break_us > 16 * BIT_US) foreign_master = true;
@@ -315,14 +338,14 @@ void bus_init(void) {
     uart_set_fifo_enabled(CAR_UART, false);  // one IRQ per byte: the PID must be caught within half a bit
     gpio_set_function(g_board.car_rx, GPIO_FUNC_UART);
     gpio_pull_up(g_board.car_rx);
-    irq_set_exclusive_handler(UART0_IRQ, car_uart_irq);
-    irq_set_priority(UART0_IRQ, 0);
-    irq_set_enabled(UART0_IRQ, true);
+    irq_set_exclusive_handler(g_board.car_irq, car_uart_irq);
+    irq_set_priority(g_board.car_irq, 0);
+    irq_set_enabled(g_board.car_irq, true);
     uart_set_irq_enables(CAR_UART, true, false);
 
     uart_init(INJ_UART, LIN_BAUD);
     uart_set_format(INJ_UART, 8, 1, UART_PARITY_NONE);
-    gpio_set_function(PIN_INJECT, GPIO_FUNC_UART);
+    gpio_set_function(g_board.inject, GPIO_FUNC_UART);
 
     wheel_rx_init();
     last_activity_us = time_us_32();
@@ -376,7 +399,7 @@ bool bus_poll(void) {
 const char *bus_sleep_reason(void) { return sleep_req ? "go-to-sleep command" : "bus idle"; }
 
 void bus_stop(void) {
-    irq_set_enabled(UART0_IRQ, false);
+    irq_set_enabled(g_board.car_irq, false);
     rewrite_on = false;
     wheel_rx_update();
     finish_frame();  // log the last frame too, e.g. the go-to-sleep command
@@ -419,3 +442,59 @@ bool bus_log_pending(void) { return log_tail != log_head; }
 void bus_own_break(void) { own_break_us = time_us_32(); }
 
 bool bus_foreign_master(void) { return foreign_master; }
+
+// Samples car_rx, car_tx, whl_rx, whl_tx, inject and bypass in a tight loop (interrupts stay on,
+// so the bridge and the rewrite run as usual) until 30 ms after the next 0x0D rewrite, then
+// prints every level change and every UART0 read from 1.5 ms before it on, in us from the PID.
+void __not_in_flash_func(bus_trace)(void) {
+    const uint8_t pin[6] = {g_board.car_rx, g_board.car_tx, g_board.whl_rx, g_board.whl_tx, g_board.inject, g_board.bypass};
+    uint32_t mask = 0;
+    for (int i = 0; i < 6; i++) mask |= 1u << pin[i];
+    uint32_t n = 0, last = 0xFFFFFFFF, start = time_us_32(), polled = start;
+    trace_uart_n = 0;
+    trace_trigger = 0;
+    trace_on = true;
+    for (;;) {
+        uint32_t now = time_us_32(), v = sio_hw->gpio_in & mask;
+        if (v != last) {
+            trace_pins[n % TRACE_PINS] = (trace_entry_t){now, v};
+            n++;
+            last = v;
+        }
+        uint32_t trig = trace_trigger;
+        if (trig && now - trig > TRACE_POST_US) break;
+        if (!trig && now - start > 2000000) break;
+        if (now - polled > 500) {  // what the main loop would do meanwhile
+            polled = now;
+            bus_poll();
+            watchdog_update();
+        }
+    }
+    trace_on = false;
+    uint32_t trig = trace_trigger;
+    if (!trig) {
+        printf("trace: no 0x0D rewrite in 2 s (mode normal, backlight on?)\n");
+        return;
+    }
+    uint32_t from = trig - TRACE_PRE_US;
+    printf("trace: t in us from the 0x0D rewrite; P car_rx car_tx whl_rx whl_tx inject bypass\n");
+    uint32_t first = n > TRACE_PINS ? n - TRACE_PINS : 0;
+    for (uint32_t i = first; i < n; i++) {
+        const trace_entry_t *e = &trace_pins[i % TRACE_PINS];
+        if (e->t - from > TRACE_PRE_US + TRACE_POST_US) continue;
+        printf("P %+6ld", (long)(int32_t)(e->t - trig));
+        for (int k = 0; k < 6; k++) printf(" %d", (e->v >> pin[k]) & 1 ? 1 : 0);
+        printf("\n");
+        watchdog_update();
+    }
+    uint32_t un = trace_uart_n, ufirst = un > TRACE_UART ? un - TRACE_UART : 0;
+    for (uint32_t i = ufirst; i < un; i++) {
+        const trace_entry_t *e = &trace_uart[i % TRACE_UART];
+        if (e->t - from > TRACE_PRE_US + TRACE_POST_US) continue;
+        printf("U %+6ld %02lX%s%s%s%s\n", (long)(int32_t)(e->t - trig), (unsigned long)(e->v & 0xFF),
+               e->v & UART_UARTDR_FE_BITS ? " FE" : "", e->v & UART_UARTDR_BE_BITS ? " BE" : "",
+               e->v & UART_UARTDR_OE_BITS ? " OE" : "", e->v & UART_UARTDR_PE_BITS ? " PE" : "");
+        watchdog_update();
+    }
+    printf("trace: done, %lu pin changes, %lu UART0 reads\n", (unsigned long)n, (unsigned long)un);
+}

@@ -7,6 +7,7 @@
 
 // Waveshare RP2040-Zero. The transceiver and relay pins depend on the hardware type: board.h.
 #define PIN_INJECT  8   // UART1 TX, read back by core1; must not be wired off-board
+#define PIN_INJECT_SWAPPED 12  // UART0 TX, the same with `lin swapped`: free on both board types
 #define PIN_HW_ID   14  // tied to GND on a hardware type B board, open on type A
 
 // The module's RGB LED (WS2812): one blue flash at start-up, one green when a computer
@@ -16,8 +17,8 @@
 #define LED_LATCH_US 300  // line low this long between frames (WS2812B: 280 us)
 #define LED_SWAP_RG 0   // set to 1 if green flashes show red: some modules' LEDs take RGB, not GRB
 
-#define CAR_UART uart0  // car-side receiver
-#define INJ_UART uart1  // wheel-side transmitter (via core1)
+#define CAR_UART (g_board.car_uart)  // car-side receiver: uart0, or uart1 with `lin swapped`
+#define INJ_UART (g_board.inj_uart)  // wheel-side transmitter (via core1): the other one
 
 #define DIAG_MASTER_REQ_ID 0x3C
 

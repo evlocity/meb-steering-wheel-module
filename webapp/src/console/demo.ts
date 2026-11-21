@@ -9,6 +9,7 @@ interface LightSettings {
   carmode: 'fixed' | 'breathing';
   carfixed: number;
   carframe: 'id' | 'mqb';
+  carflags: string; // MQB frame bytes 1-3 as 6 hex digits
 }
 const LIGHT_DEFAULTS: LightSettings = {
   on: true,
@@ -18,9 +19,15 @@ const LIGHT_DEFAULTS: LightSettings = {
   carmode: 'breathing',
   carfixed: 100,
   carframe: 'mqb',
+  carflags: 'F9FF3F',
 };
 const DEMO_CAR_LEVEL = 100; // what the demo's car sends in normal and passive mode
 const BREATH_MS = 4000; // car sim breathing: 0 to 100 and back, as in the firmware
+const WALK_BITS = 24; // carwalk, as in the firmware: each bit of carflags flipped in turn
+const WALK_STEP_MS = 3000;
+const WALK_FLIP_MS = 2000;
+const SWEEP_MS = 120; // carwalk byte1-3: each value of the byte for this long, looping
+const WALKS = ['off', 'bits', 'byte1', 'byte2', 'byte3'] as const;
 const DEMO_BUILD = 1; // any number: the demo board never gets updated
 const LIGHT_HELP = [
   'mode follow|fixed',
@@ -29,7 +36,12 @@ const LIGHT_HELP = [
   'carmode fixed|breathing  carsim: car brightness: fixed, or breathing from 0 to 100 and back',
   'carfixed 0-100           carsim: fixed: fixed car brightness',
   'carframe id|mqb          carsim: backlight frame sent by the module',
+  'carflags <hex>           carsim: bytes 1-3 of the MQB frame, default F9FF3F',
+  'carwalk off|bits|byte1|byte2|byte3  carsim: at brightness carfixed: bits flips each bit of',
+  '                         carflags in turn (2 s flipped, 1 s back, 72 s, then off); byte1-3 runs',
+  '                         that byte through 00-FF (0.12 s each, 31 s a round) until off',
 ];
+const flagBytes = (hex6: string) => [0, 2, 4].map((i) => parseInt(hex6.slice(i, i + 2), 16));
 
 // The buttons module's list, as in the firmware (modules/buttons.c): name, frame, code.
 type ButtonFrame = 'keys' | 'cruise' | 'both';
@@ -75,6 +87,7 @@ const copyRemap = (r: RemapSettings): RemapSettings => ({ on: r.on, sent: { ...r
 class DemoBoard {
   private mode: Mode = 'carsim';
   private cpu = 48; // MHz, as on a blank board
+  private lin = 'normal'; // LIN wiring, saved straight away like the speed
   private live: LightSettings = { ...LIGHT_DEFAULTS };
   private saved: LightSettings = { ...LIGHT_DEFAULTS };
   private remap: RemapSettings = { on: true, sent: {} };
@@ -216,7 +229,7 @@ class DemoBoard {
 
   private moduleLine() {
     const s = this.live;
-    return `backlight: ${s.on ? 'on' : 'off'} mode=${s.mode} min=${s.min} level=${s.level} carmode=${s.carmode} carfixed=${s.carfixed} carframe=${s.carframe}`;
+    return `backlight: ${s.on ? 'on' : 'off'} mode=${s.mode} min=${s.min} level=${s.level} carmode=${s.carmode} carfixed=${s.carfixed} carframe=${s.carframe} carflags=${s.carflags} carwalk=${this.walk}`;
   }
   private buttonsLine() {
     const r = this.remap;
@@ -225,6 +238,7 @@ class DemoBoard {
   private status() {
     this.out(`firmware: lin_light_bridge build ${DEMO_BUILD}`);
     this.out('hardware: A');
+    this.out(this.lin === 'swapped' ? 'lin: swapped (car on J2, buttons on J1)' : 'lin: normal (car on J1, buttons on J2)');
     this.out(`mode: ${this.mode}` + (this.mode === 'carsim' ? ` (${this.carsimState})` : ''));
     this.out(`cpu: ${this.cpu} MHz`);
     this.out(this.moduleLine());
@@ -239,6 +253,7 @@ class DemoBoard {
     this.out('  modules                      lists all modules');
     this.out('  mode normal|passive|carsim   changes operation mode (restarts the board, without saving)');
     this.out('  cpu 48|125                   changes processor speed (saves it and restarts the board)');
+    this.out('  lin normal|swapped           swapped: car on J2, buttons on J1 (saves it and restarts; hardware A)');
     this.out('  save                         write settings to flash');
     this.out('  revert                       undo unsaved changes (restores settings stored in flash)');
     this.out('  defaults                     reset all modules to their defaults (saves and restarts the board)');
@@ -342,6 +357,45 @@ class DemoBoard {
     return d;
   }
 
+  private walkStart: number | null = null;
+  private walkShown = -1;
+  private walk: (typeof WALKS)[number] = 'off';
+
+  /** carwalk: carflags with the current step's bit flipped, or null when no walk is running. */
+  private walkFlags(): number[] | null {
+    if (this.walkStart == null) return null;
+    const base = flagBytes(this.live.carflags);
+    const t = Date.now() - this.walkStart;
+    const h = (b: number[]) => b.map((x) => x.toString(16).toUpperCase().padStart(2, '0')).join(' ');
+    if (this.walk.startsWith('byte')) {
+      const byte = Number(this.walk.slice(4)) - 1;
+      const value = Math.floor(t / SWEEP_MS) % 256;
+      base[byte] = value;
+      if (value !== this.walkShown) {
+        this.walkShown = value;
+        this.out(`backlight: sweep byte ${byte + 1} = ${h([value])}: ${h(base)}`);
+      }
+      return base;
+    }
+    const step = Math.floor(t / WALK_STEP_MS);
+    if (step >= WALK_BITS) {
+      this.walkStart = null;
+      this.walk = 'off';
+      this.out(`backlight: walk done, back to ${h(base)}`);
+      this.out(this.moduleLine());
+      return null;
+    }
+    const byte = Math.floor(step / 8);
+    const bit = 7 - (step % 8);
+    const flags = [...base];
+    flags[byte] ^= 1 << bit;
+    if (step !== this.walkShown) {
+      this.walkShown = step;
+      this.out(`backlight: walk ${step + 1}/${WALK_BITS}: byte ${byte + 1} bit ${bit} flipped: ${h(flags)}`);
+    }
+    return t % WALK_STEP_MS < WALK_FLIP_MS ? flags : base;
+  }
+
   private bootCarsim() {
     this.later(1000, () => {
       this.carsimState = 'sending';
@@ -352,6 +406,11 @@ class DemoBoard {
         const id = sched[slot++ % sched.length];
         if (id === 0x0d) {
           const s = this.live;
+          const walk = this.walkFlags();
+          if (walk) {
+            this.frame(0x0d, [this.wheelLevel(s.carfixed), ...walk]);
+            return;
+          }
           const t = Date.now() % BREATH_MS;
           const half = BREATH_MS / 2;
           const b = s.carmode === 'fixed' ? s.carfixed : Math.floor(((t < half ? t : BREATH_MS - t) * 100) / half);
@@ -359,7 +418,7 @@ class DemoBoard {
             this.out(`backlight: car brightness ${b}`);
             this.lastCarLevel = b;
           }
-          this.frame(0x0d, s.carframe === 'mqb' ? [this.wheelLevel(b), 0xf9, 0xff, 0x3f] : [b, 0x7f, b, 0x3f]);
+          this.frame(0x0d, s.carframe === 'mqb' ? [this.wheelLevel(b), ...flagBytes(s.carflags)] : [b, 0x7f, b, 0x3f]);
         } else if (id === 0x0e) this.buttonFrame(0x0e, this.buttons0E());
         else this.buttonFrame(0x0f, this.buttons0F());
       });
@@ -410,8 +469,18 @@ class DemoBoard {
     } else if (key === 'carframe') {
       if (v !== 'id' && v !== 'mqb') return 'carframe is id or mqb';
       s.carframe = v;
+    } else if (key === 'carflags') {
+      if (!/^[0-9a-fA-F]{6}$/.test(v)) return 'carflags is 6 hex digits, bytes 1-3 (MQB default F9FF3F)';
+      s.carflags = v.toUpperCase();
+    } else if (key === 'carwalk') {
+      const w = v === 'on' ? 'bits' : WALKS.find((x) => x === v); // "on": build 12 name
+      if (!w) return 'carwalk is off, bits, byte1, byte2 or byte3';
+      if (w !== 'off' && s.carframe !== 'mqb') return 'carwalk needs carframe mqb';
+      this.walk = w;
+      this.walkStart = w === 'off' ? null : Date.now();
+      this.walkShown = -1;
     } else {
-      return 'settings are mode, min, level, carmode, carfixed, carframe';
+      return 'settings are mode, min, level, carmode, carfixed, carframe, carflags, carwalk';
     }
     return null;
   }
@@ -431,8 +500,8 @@ class DemoBoard {
         this.savedCpu = this.cpu;
         this.out('settings: saved');
       } else if (w[0] === 'revert') {
-        const { carmode, carfixed, carframe } = this.live;
-        this.live = { ...this.saved, carmode, carfixed, carframe };
+        const { carmode, carfixed, carframe, carflags } = this.live;
+        this.live = { ...this.saved, carmode, carfixed, carframe, carflags };
         this.remap = copyRemap(this.savedRemap);
         this.unsaved = false;
         this.status();
@@ -453,6 +522,16 @@ class DemoBoard {
             this.mode = mode;
           });
         }
+      } else if (w[0] === 'lin' && w.length <= 2) {
+        const line = (l: string) => (l === 'swapped' ? 'lin: swapped (car on J2, buttons on J1)' : 'lin: normal (car on J1, buttons on J2)');
+        if (w.length === 1 || w[1] === this.lin) this.out(line(this.lin));
+        else if (w[1] !== 'normal' && w[1] !== 'swapped') this.out('error: lin is normal or swapped');
+        else {
+          const lin = w[1];
+          this.restart(`lin: ${lin} saved, restarting`, () => {
+            this.lin = lin; // saved straight away, like the speed
+          });
+        }
       } else if (w[0] === 'cpu' && w.length <= 2) {
         const mhz = /^\d+$/.test(w[1] ?? '') ? Number(w[1]) : NaN;
         if (w.length === 1) this.out(`cpu: ${this.cpu} MHz`);
@@ -468,6 +547,8 @@ class DemoBoard {
         if (w.length === 1) this.lightHelp();
         else if (w.length === 2 && (w[1] === 'on' || w[1] === 'off')) {
           this.live.on = w[1] === 'on';
+          this.walkStart = null;
+          this.walk = 'off';
           this.unsaved = true;
           this.out(this.moduleLine());
         } else if (w.length === 2 && w[1] === 'defaults') {
@@ -519,6 +600,9 @@ class DemoBoard {
     this.live.carmode = LIGHT_DEFAULTS.carmode;
     this.live.carfixed = LIGHT_DEFAULTS.carfixed;
     this.live.carframe = LIGHT_DEFAULTS.carframe;
+    this.live.carflags = LIGHT_DEFAULTS.carflags;
+    this.walkStart = null;
+    this.walk = 'off';
     const link = this.link;
     this.stop();
     setTimeout(() => link && store.lost(link), 30);

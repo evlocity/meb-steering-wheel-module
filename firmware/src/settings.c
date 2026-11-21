@@ -18,6 +18,9 @@
 // use this key. Firmware from before this record skips it as an unknown module.
 #define SYSTEM_KEY      0xF0
 #define SYSTEM_VERSION  1
+// Record with the LIN swap: one byte, 1 = car on J2. Firmware from before it skips it the same way.
+#define LIN_KEY         0xF1
+#define LIN_VERSION     1
 #define CARRY_MAGIC     0x59525243u  // "CRRY"
 
 // Header, then the system record and one record per module: key, version, on, size,
@@ -43,6 +46,7 @@ static uint8_t buf[SETTINGS_MAX];
 static bool unsaved;                 // module changes since the last save or load
 static operation_mode_t saved_mode;  // the mode in flash, never car sim
 static cpu_speed_t saved_cpu;        // the speed in flash
+static bool saved_lin;               // the LIN swap in flash
 
 static uint32_t crc32(const uint8_t *p, unsigned n) {
     uint32_t c = 0xFFFFFFFFu;
@@ -77,6 +81,7 @@ static bool parse(const uint8_t *image, bool allow_carsim) {
                 if (rec[4] == cpu_mhz[c]) g_cpu = (cpu_speed_t)c;
             }
         }
+        if (key == LIN_KEY && version == LIN_VERSION && size == 1) g_lin_swap = rec[4] == 1;
         for (unsigned i = 0; i < module_count; i++) {
             const module_t *m = modules[i];
             if (m->key != key || m->version != version || m->settings_size != size) continue;
@@ -88,9 +93,9 @@ static bool parse(const uint8_t *image, bool allow_carsim) {
     return true;
 }
 
-// Builds the image of the module settings with this mode and speed in buf; returns its
+// Builds the image of the module settings with this mode, speed and LIN swap in buf; returns its
 // length, 0 if too big.
-static unsigned build(operation_mode_t mode, cpu_speed_t cpu) {
+static unsigned build(operation_mode_t mode, cpu_speed_t cpu, bool lin) {
     memset(buf, 0xFF, sizeof buf);
     unsigned len = sizeof(header_t);
     buf[len++] = SYSTEM_KEY;
@@ -98,6 +103,11 @@ static unsigned build(operation_mode_t mode, cpu_speed_t cpu) {
     buf[len++] = 0;  // on/off: unused
     buf[len++] = 1;
     buf[len++] = cpu_mhz[cpu];
+    buf[len++] = LIN_KEY;
+    buf[len++] = LIN_VERSION;
+    buf[len++] = 0;  // on/off: unused
+    buf[len++] = 1;
+    buf[len++] = lin ? 1 : 0;
     for (unsigned i = 0; i < module_count; i++) {
         const module_t *m = modules[i];
         if (len + 4 + m->settings_size > SETTINGS_MAX) return 0;
@@ -118,9 +128,11 @@ static void load_flash(void) {
     settings_defaults();
     g_mode = MODE_NORMAL;
     g_cpu = CPU_48MHZ;
+    g_lin_swap = false;
     parse((const uint8_t *)(XIP_BASE + SETTINGS_OFFSET), false);
     saved_mode = g_mode;
     saved_cpu = g_cpu;
+    saved_lin = g_lin_swap;
     unsaved = false;
 }
 
@@ -132,16 +144,16 @@ void settings_load(void) {
 }
 
 void settings_carry(void) {
-    unsigned len = build(g_mode, g_cpu);
+    unsigned len = build(g_mode, g_cpu, g_lin_swap);
     if (!len) return;
     memcpy(carry.data, buf, len);
     carry.unsaved = unsaved;
     carry.magic = CARRY_MAGIC;
 }
 
-// Writes the live module settings with this mode and speed.
-static bool write_flash(operation_mode_t mode, cpu_speed_t cpu) {
-    unsigned len = build(mode, cpu);
+// Writes the live module settings with this mode, speed and LIN swap.
+static bool write_flash(operation_mode_t mode, cpu_speed_t cpu, bool lin) {
+    unsigned len = build(mode, cpu, lin);
     if (!len) return false;
     unsigned prog_len = (len + FLASH_PAGE_SIZE - 1) / FLASH_PAGE_SIZE * FLASH_PAGE_SIZE;
 
@@ -161,12 +173,13 @@ static bool write_flash(operation_mode_t mode, cpu_speed_t cpu) {
     if (ok) {
         saved_mode = mode;
         saved_cpu = cpu;
+        saved_lin = lin;
     }
     return ok;
 }
 
 bool settings_save(void) {
-    bool ok = write_flash(g_mode == MODE_CARSIM ? saved_mode : g_mode, g_cpu);
+    bool ok = write_flash(g_mode == MODE_CARSIM ? saved_mode : g_mode, g_cpu, g_lin_swap);
     if (ok) unsaved = false;
     return ok;
 }
@@ -176,7 +189,7 @@ bool settings_save_cpu(cpu_speed_t cpu) {
     cpu_speed_t live_cpu = g_cpu;
     settings_carry();
     load_flash();
-    bool ok = write_flash(saved_mode, cpu);
+    bool ok = write_flash(saved_mode, cpu, saved_lin);
     parse(carry.data, true);
     unsaved = carry.unsaved;
     carry.magic = 0;
@@ -184,19 +197,34 @@ bool settings_save_cpu(cpu_speed_t cpu) {
     return ok;
 }
 
+bool settings_save_lin(bool swap) {
+    // As settings_save_cpu: flash keeps all it holds apart from the swap.
+    bool live = g_lin_swap;
+    settings_carry();
+    load_flash();
+    bool ok = write_flash(saved_mode, saved_cpu, swap);
+    parse(carry.data, true);
+    unsaved = carry.unsaved;
+    carry.magic = 0;
+    g_lin_swap = ok ? swap : live;
+    return ok;
+}
+
 bool settings_save_defaults(void) {
     settings_defaults();
-    bool ok = write_flash(saved_mode, saved_cpu);  // the stored mode and speed stay
+    bool ok = write_flash(saved_mode, saved_cpu, saved_lin);  // the stored mode, speed and swap stay
     unsaved = !ok;
     return ok;
 }
 
 void settings_revert(void) {
-    operation_mode_t mode = g_mode;  // mode and speed are fixed for this run
+    operation_mode_t mode = g_mode;  // mode, speed and swap are fixed for this run
     cpu_speed_t cpu = g_cpu;
+    bool lin = g_lin_swap;
     load_flash();
     g_mode = mode;
     g_cpu = cpu;
+    g_lin_swap = lin;
 }
 
 void settings_changed(void) { unsaved = true; }

@@ -19,6 +19,7 @@ void bus_stop(void);        // receiver off, last frame logged
 void bus_wait_quiet(void);
 
 void bus_print_log(void);  // a few lines per call
+void bus_trace(void);      // debug: line levels and UART0 reads around the next 0x0D rewrite
 void bus_drop_log(void);
 bool bus_log_pending(void);
 

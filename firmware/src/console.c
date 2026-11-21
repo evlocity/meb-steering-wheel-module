@@ -24,6 +24,12 @@ static void print_mode(void) {
     printf("\n");
 }
 
+static void print_lin(void) {
+    if (g_board.lin_swapped) printf("lin: swapped (car on J2, buttons on J1)\n");
+    else if (g_lin_swap) printf("lin: swapped is set, but hardware %c can't: normal (car on J1)\n", g_board.type);
+    else printf("lin: normal (car on J1, buttons on J2)\n");
+}
+
 static void print_cpu(void) { printf("cpu: %u MHz\n", (unsigned)(clock_get_hz(clk_sys) / 1000000)); }
 
 static void print_module(const module_t *m) {
@@ -35,6 +41,7 @@ static void print_module(const module_t *m) {
 static void print_status(void) {
     printf("firmware: %s\n", firmware_id);
     printf("hardware: %c\n", g_board.type);
+    print_lin();
     print_mode();
     print_cpu();
     for (unsigned i = 0; i < module_count; i++) print_module(modules[i]);
@@ -75,6 +82,8 @@ static void print_help(void) {
            "  modules                      lists all modules\n"
            "  mode normal|passive|carsim   changes operation mode (restarts the board, without saving)\n"
            "  cpu 48|125                   changes processor speed (saves it and restarts the board)\n"
+           "  lin normal|swapped           swapped: car on J2, buttons on J1 (saves it and restarts; hardware A)\n"
+           "  trace                        debug: line levels and car-side bytes around the next 0x0D rewrite\n"
            "  save                         write settings to flash\n"
            "  revert                       undo unsaved changes (restores settings stored in flash)\n"
            "  defaults                     reset all modules to their defaults (saves and restarts the board)\n"
@@ -154,6 +163,8 @@ static void run_command(char *line) {
 
     if (strcmp(word[0], "status") == 0) {
         print_status();
+    } else if (strcmp(word[0], "trace") == 0) {
+        bus_trace();
     } else if (strcmp(word[0], "help") == 0) {
         print_help();
     } else if (strcmp(word[0], "save") == 0) {
@@ -176,6 +187,16 @@ static void run_command(char *line) {
             return;
         }
         printf("error: mode is normal, passive or carsim\n");
+    } else if (strcmp(word[0], "lin") == 0 && n <= 2) {
+        if (n == 1) print_lin();
+        else if (strcmp(word[1], "normal") == 0 || strcmp(word[1], "swapped") == 0) {
+            bool swap = word[1][0] == 's';
+            if (swap && g_board.type != 'A') printf("error: lin swapped needs hardware A\n");
+            else if (swap == g_lin_swap) print_lin();
+            else system_switch_lin(swap);
+        } else {
+            printf("error: lin is normal or swapped\n");
+        }
     } else if (strcmp(word[0], "cpu") == 0 && n <= 2) {
         cpu_command(word[1]);
     } else if (module_find(word[0])) {

@@ -458,19 +458,44 @@ for the 2024–25 ID.4, so check it for an ID.3 before ordering:
 * Cut the harness and splice a GH pigtail onto each half (solder + heat-shrink; the
   harness wires are thicker than GH's 26 AWG): clock-spring side to a 4-way plug for
   **J1**, button side to a 5-way plug for **J2**.
-* **LIN** (T6ah pin 3): J1-3 and J2-3. This is the only line the board splits.
-* **GND** (pin 1), **KL30a** (pin 2) and **SIG** (pin 6): to the matching J1/J2 positions.
-  They pass straight through the board.
-* **CAN-H/CAN-L** (pins 4/5): de-pin and insulate on the button side, as the thread
+* Wire each line as in the table below. LIN is the only line the board splits; GND,
+  KL30a and SIG pass straight through it. Keep the two LIN wires apart: clock-spring half to
+  J1-3, button half to J2-3. If they end up the other way round, buttons work but the
+  backlight doesn't; `lin swapped` (§4) fixes that in firmware on a type A board.
+* **CAN-L/CAN-H** (pins 4/5): de-pin and insulate on the button side, as the thread
   already requires. Insulate the cut ends on the car side too, each on its own: they
   are still on the car's live CAN bus.
 
 Swapping the original harness back restores stock.
 
-> ⚠️ Pin numbers: Vol-4er's table (p5) and Valor (p4, "4/red/CAN-L, 5/green/CAN-H")
-> agree that pins 4/5 are CAN. They swap which one is H and which is L, which doesn't
-> matter here since both get removed. One post (p5) says "2 and 3". **Measure before cutting:** KL30a = constant
-> 12 V, LIN ≈ 12 V idle with visible activity on a scope when the car is awake.
+**6-pin button connector (T6ah on ID.4):**
+
+| Pin | Signal | Wire colour | What to measure (car awake, buttons plugged in) | Adapter |
+|---|---|---|---|---|
+| 1 | GND (terminal 31) | brown | 0 Ω to body ground | J1-4 and J2-2 |
+| 2 | KL30a, fused battery + (always on) | black | battery voltage, also with the car asleep | J1-2 and J2-4; also powers the board |
+| 3 | LIN, 19200 baud | white (slightly pink) | about 12 V idle; a meter reads a bit lower while frames run | J1-3 car half, J2-3 button half |
+| 4 | CAN-L | red (ID.4 harness); not fitted on Atlas/Taos harnesses | about 1.5–2.5 V while the CAN bus is awake | none: insulate |
+| 5 | CAN-H | green (ID.4 harness); not fitted on Atlas/Taos harnesses | about 2.5–3.5 V while the CAN bus is awake | none: insulate |
+| 6 | SIG: ACC / Travel Assist on/off switch line (3G0 buttons) | yellow | about 12 V, drops to about 0.5 V while the on/off button is pressed | J1-1 and J2-5 |
+
+Sources: waldo22's labelled photo of an Atlas button connector
+([post #80](https://www.vwidtalk.com/posts/339824/), p4; also in
+`docs/vwidtalk-steering-wheel-buttons-attachments.zip` as
+`post080_Connector_with_lid_open.jpg`) gives the pin numbers and the brown, black, white
+and yellow wires. Pin 1 is at the end with the brown wire. The red and green CAN wires of
+the ID.4 harness are from Valor ([post #69](https://www.vwidtalk.com/posts/338975/),
+"4/red/CAN-L, 5/green/CAN-H") and waldo22 ([post #76](https://www.vwidtalk.com/posts/339769/)).
+Signal names per pin: Vol-4er's wiring-diagram table
+([post #87](https://www.vwidtalk.com/posts/341625/)). SIG behaviour: waldo22's
+measurement ([post #157](https://www.vwidtalk.com/posts/343586/)).
+
+> ⚠️ The colours of pins 1–3 and 6 come from an Atlas harness. The ID.3/ID.4 harness
+> (`14A 971 584`) hasn't been photographed with its pins named, so **measure before
+> cutting.** Vol-4er's table (p5) lists pins 4/5 as "CAN-H, CAN-L", the other way round
+> from the photo and Valor; that doesn't matter here since both get insulated. waldo22's
+> [post #84](https://www.vwidtalk.com/posts/341581/) quotes Gemini saying "pin 2"; he
+> tested it, and the CAN pins are 4 and 5.
 
 > ⚠️ J1158 (hands-on detection, needed for Travel Assist) is not on the 6-pin harness.
 > It plugs into J453's 3-pin `GND, LIN, KL30` connector (T3br on ID.4), which takes
@@ -533,6 +558,19 @@ with nothing on them: the bypass stays closed and the buttons keep working, unli
 put the transceivers to sleep either, so the board would most likely stay powered (a TJA1021
 holds INH high until it has been put to sleep once): don't leave it in the car like that. A
 rev B board that reports `hardware: A` has a GP14 pin that isn't soldered to the board.
+
+**LIN wires swapped (`lin swapped`, build 15):** for a harness where the car's LIN wire ended
+up on J2-3 and the buttons' on J1-3, and can't be re-pinned. Everything but the backlight
+rewrite and the remap still works that way round (the bridge copies both directions), but the
+rewritten `0x0D` goes back to the car, collides with the car's own response, and the
+buttons stay dark; the car also misses the two polls after it. `lin swapped` makes the
+firmware treat J2 as the car side: the car and wheel pins change places, the car side is
+read with UART1 on GP5 (U3's RXD), and the board's own frames come from UART0 TX on GP12
+(free on both board types) instead of UART1 TX on GP8. `status` shows `lin: swapped (car on
+J2, buttons on J1)` or `lin: normal (car on J1, buttons on J2)`. Type A only: on type B,
+J2's RXD is on GP27, which no UART can read. The master pull-up (R1) then sits on the car's
+side and the buttons' side has only slave pull-ups; in the car that works (design log §26). Car sim with `lin swapped` plays the car on J1, without a master pull-up:
+leave it `normal` on the bench.
 
 **LED:** the RP2040-Zero's RGB LED (a WS2812 on GP16) flashes **blue once** at every
 start-up, so a restart or a watchdog reset shows, **green once** when a computer connects
@@ -605,6 +643,8 @@ fresh, without whatever it had seen before it was switched off. There are two mo
 | `carmode fixed\|breathing` | `breathing` | Carsim: the brightness the simulated car sends. `breathing` goes from 0 to 100 and back, 4 s for the round trip; `fixed` holds `carfixed`. Not saved (see below). |
 | `carfixed 0-100` | `100` | Carsim: the brightness in `carmode fixed`. Not saved (see below). |
 | `carframe id\|mqb` | `mqb` | Carsim: send `0x0D` as the ID does (`b 7F b 3F`, for a second board), or as this module rewrites it (`b F9 FF 3F`, buttons straight on J2). Not saved (see below). |
+| `carflags <hex>` | `F9FF3F` | Carsim, MQB frame only: bytes 1–3 of `0x0D`, 6 hex digits. Their bits are still unmapped (§6). Not saved (see below). |
+| `carwalk off\|bits\|byte1\|byte2\|byte3` | `off` | Carsim, MQB frame only, brightness `carfixed` throughout. `bits` flips each of the 24 bits of `carflags` in turn, byte 1 bit 7 first: 2 s flipped, 1 s back, 72 s in all, then it switches itself off; each step is logged as `backlight: walk 3/24: byte 1 bit 5 flipped: D9 FF 3F`. `byte1`–`byte3` run that byte through `00`–`FF` (0.12 s each, 31 s a round, the other two bytes as in `carflags`) and loop until `carwalk off`; each value is logged as `backlight: sweep byte 1 = 7F: 7F FF 3F`. `on` still means `bits`. Not saved (see below). |
 
 The carsim settings are never saved, like the carsim mode itself: they start at their
 defaults after every restart, and changing them is no unsaved change.
@@ -666,6 +706,8 @@ Commands, in the same USB terminal:
 | `modules` | Every module: on (loaded) or off, the frame IDs it touches, and what it does. |
 | `mode normal\|passive\|carsim` | Restarts in that operation mode (`mode: normal, restarting`; `mode: carsim until power-off, restarting`). Nothing is written to flash: `save` keeps the new mode, otherwise the next power-up starts in the saved one. |
 | `cpu 48\|125` | Processor speed in MHz. Saves only the speed to flash and restarts at it (`cpu: 48 MHz saved, restarting`), in the same operation mode; other unsaved changes carry over. `cpu` alone prints the current speed. |
+| `lin normal\|swapped` | Which connector has the car's LIN wire: `normal` J1, `swapped` J2 (see "LIN wires swapped" above; hardware A only). Saves only this to flash and restarts (`lin: swapped saved, restarting`), like `cpu`. `lin` alone prints it. |
+| `trace` | Debug: waits for the next `0x0D` rewrite (operation mode normal, backlight on), records every level change on car RXD/TXD, wheel RXD/TXD, the injector's TX pin and the bypass, plus every car-side UART byte with its error flags, from 1.5 ms before to 30 ms after it, then prints them (`P <us> car_rx car_tx whl_rx whl_tx inject bypass`, `U <us> <byte> [FE] [BE] [OE]`, times from the PID). The capture runs in the main loop, so an interrupt can now and then leave a gap: run it again if the part after the PID is empty. |
 | `backlight` | The module's settings and what they do. |
 | `backlight on\|off` | Load or unload the module. |
 | `backlight min 10` | Change a setting (only while the module is on). |
@@ -682,18 +724,20 @@ erase), so a frame that passes then goes to the wheel unchanged, and a button fr
 to the car as the wheel sent it, without its remap. Example status:
 
 ```
-firmware: lin_light_bridge build 11
+firmware: lin_light_bridge build 15
 hardware: A
+lin: normal (car on J1, buttons on J2)
 mode: normal
 cpu: 48 MHz
-backlight: on mode=follow min=0 level=100 carmode=breathing carfixed=100 carframe=mqb
+backlight: on mode=follow min=0 level=100 carmode=breathing carfixed=100 carframe=mqb carflags=F9FF3F carwalk=off
 buttons: on menu-right=none menu-left=none up=none down=none ok=none vol-up=none vol-down=none next=none previous=none voice=none view=ok heat=none radar=none set=none cruise-up=none cruise-down=none res=none distance=none travel-assist=none
 settings: saved
 ```
 
 Settings live in the last 4 KB of the module's flash, so they survive power cycles and
 firmware updates (a UF2 only rewrites the blocks it contains). The processor speed has a
-record of its own there (firmware before build 3 skips it), and each module has its own
+record of its own there (firmware before build 3 skips it), so has the LIN swap (from build
+15; older firmware skips it and runs `normal`), and each module has its own
 record with a version number. If a firmware update changes a module's settings, that
 module starts from its defaults. Commands also work with USB power only (no 12 V): the
 board then sits in its sleep wait, which still takes commands.
@@ -825,6 +869,12 @@ means its own frames never reached the bus, usually because there is no 12 V on 
 * Two boards: `backlight carframe id` makes this board play the car for a second board in
   `mode normal`, which then does the rewrite.
 * `backlight off` leaves `0x0D` out of the schedule.
+* To find what the unknown bits of `0x0D` do (a single LED like Distance, say): buttons on
+  J2, `backlight carwalk bits`, and watch the buttons while the log names each bit. For a
+  value rather than a bit (a 2-bit field, an exact `7F`), `backlight carwalk byte1` (or
+  `byte2`, `byte3`) loops that byte through all 256 values. When something changes, the
+  logged value is a few lines back (reaction time); `carwalk off` and `backlight carflags`
+  around that value pins it down.
 * With a button remap set, the board takes the buttons' frames the way the car would get
   them: the log shows the remapped frame, with `<- W` and what the wheel sent after it. So
   a remap can be tried with one board; the answering described in §2.5 only runs in
@@ -905,6 +955,10 @@ All bench steps: 12 V supply, USB through the isolator (see §3), wiring as in �
   `capture2.txt` above). The firmware always sends `0xFF`, so the bit is always set.
   Check on the bench whether it changes anything on the MQB buttons (a heat
   indicator, say). If it does, pass the car's bit through.
+* Bytes 1–3 of the MQB frame (`F9 FF 3F`) seem to be ignored: on the bench,
+  `backlight carwalk on` flipped each of the 24 bits and no LED changed (Distance stayed
+  lit). That rules out single-bit flags, not values: build 13's `carwalk byte1`–`byte3`
+  sweeps each byte through all 256 values.
 * Vol-4er (p10) suspects the car might configure the buttons over LIN diagnostics to
   keep the lights off. `capture2.txt` has no traffic to J453 at all, but it doesn't
   include a wake-up, so check that in bring-up step 3.

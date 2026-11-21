@@ -364,7 +364,7 @@ need a USB-UART plus software that generates LIN breaks; not worth it.
 
 ### Car (bring-up steps 3–4)
 
-- **Multimeter**, to measure the harness pins before cutting (forum posts disagree on the
-  pin numbers; README §3).
+- **Multimeter**, to check the harness pins before cutting. README §3 ("Harness") has the
+  pinout, the wire colours and what each pin should measure.
 - **VCDS or OBDeleven**, to scan for fault codes before and after installing.
 - The USB isolator and cable from §2 for logging.

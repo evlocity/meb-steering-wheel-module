@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Box, Button, CloseButton, Dialog, Flex, NativeSelect, Portal, Text } from '@chakra-ui/react';
 import { Save } from 'lucide-react';
 import { CPU_SPEEDS } from '../console/lin';
@@ -8,19 +8,19 @@ import { t } from '../i18n';
 
 const DEFAULT_CPU = 48; // what the firmware runs at without a saved speed
 
-const known = (mhz: number | null) => (mhz != null && CPU_SPEEDS.includes(mhz) ? mhz : DEFAULT_CPU);
-
 export function SettingsCard() {
   const s = useConsole();
-  const [cpu, setCpu] = useState(known(s.cpu));
+  // The speed you picked, until the board reports one again; the select shows the board's otherwise.
+  const [picked, setPicked] = useState<{ mhz: number; board: number | null } | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const pick = picked && picked.board === s.cpu ? picked.mhz : null;
+  const cpu = pick ?? s.cpu ?? DEFAULT_CPU;
+  const speeds = s.cpu != null && !CPU_SPEEDS.includes(s.cpu) ? [...CPU_SPEEDS, s.cpu] : CPU_SPEEDS;
   const canSave = !!s.link && !!s.mode && !s.restarting && s.cpu != null;
   const toCpu = s.restarting && 'cpu' in s.restarting ? s.restarting.cpu : null;
   // The status block ends with the settings line: no cpu line by then means older firmware.
   const noCpu = !!s.link && s.settingsSaved !== null && s.cpu == null;
-  const changed = cpu !== s.cpu;
-
-  useEffect(() => setCpu(known(s.cpu)), [s.cpu]);
+  const changed = s.cpu != null && cpu !== s.cpu;
 
   const save = () => void s.send('cpu ' + cpu);
 
@@ -38,9 +38,9 @@ export function SettingsCard() {
             <NativeSelect.Field
               aria-label={t.cpu.title}
               value={cpu}
-              onChange={(e) => setCpu(Number(e.currentTarget.value))}
+              onChange={(e) => setPicked({ mhz: Number(e.currentTarget.value), board: s.cpu })}
             >
-              {CPU_SPEEDS.map((mhz) => (
+              {speeds.map((mhz) => (
                 <option key={mhz} value={mhz}>
                   {t.cpu.option(mhz)}
                 </option>

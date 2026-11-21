@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 // Operation mode: what the board as a whole does on the bus. Fixed for a run; changing it
@@ -25,6 +26,12 @@ extern cpu_speed_t g_cpu;
 extern const uint8_t cpu_mhz[CPU_COUNT];
 
 void system_switch_cpu(cpu_speed_t cpu);
+
+// LIN wires swapped in the harness: car on J2, buttons on J1. Fixed for a run; changing it saves
+// it (only that) and restarts. Type A boards only (board_swap_lin); off on a blank board.
+extern bool g_lin_swap;
+
+void system_switch_lin(bool swap);
 
 // Every module back to its defaults, saved (the stored mode and speed stay), then a restart.
 void system_save_defaults(void);

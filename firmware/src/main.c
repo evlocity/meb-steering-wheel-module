@@ -19,6 +19,7 @@
 operation_mode_t g_mode;
 const char *const mode_names[MODE_COUNT] = {"normal", "passive", "carsim"};
 cpu_speed_t g_cpu;
+bool g_lin_swap;
 const uint8_t cpu_mhz[CPU_COUNT] = {48, 125};
 
 static void init_pins(void) {
@@ -94,6 +95,15 @@ void system_switch_cpu(cpu_speed_t cpu) {
     restart();
 }
 
+void system_switch_lin(bool swap) {
+    bus_stop();
+    release_bus();
+    if (!settings_save_lin(swap)) printf("settings: save failed\n");
+    printf("lin: %s saved, restarting\n", g_lin_swap ? "swapped" : "normal");
+    sleep_ms(20);  // let USB send the line
+    restart();
+}
+
 void system_save_defaults(void) {
     bus_stop();
     release_bus();
@@ -129,6 +139,7 @@ static void go_to_sleep(void) {
 int main(void) {
     board_detect();
     settings_load();
+    if (g_lin_swap) board_swap_lin();  // before any pin is set up; does nothing on type B
     // Before the UARTs and USB start. The SDK starts at 125 MHz; 48 MHz comes from the USB
     // PLL, so the system PLL goes off. Every delay here uses the timer, not the clock speed.
     if (g_cpu == CPU_48MHZ) set_sys_clock_48mhz();

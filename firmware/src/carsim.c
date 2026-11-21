@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 
+#include "board.h"
 #include "bridge.h"
 #include "bus.h"
 #include "config.h"

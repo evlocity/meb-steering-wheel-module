@@ -834,6 +834,122 @@ breathing (0 to 100 and back); `carlevel` can go; configurable in the console ap
   breathing ramps both bars together, `carmode fixed` with `carfixed 40` holds 40, and
   neither counts as an unsaved change. **Not run on a board yet.**
 
+## 23. Walking the `0x0D` flag bits (14 Nov)
+
+Question: some LEDs, like Distance, seem to be switched on their own (dark while the car
+is off). Is that the Travel Assist bit? No: that bit is in `0x0F`, which the buttons send to
+the car. The only light command is `0x0D`, and its bytes 1–3 (`F9 FF 3F` in the MQB
+format) are unmapped flags. Valor found only two PWM groups on the button PCB, so a single
+LED going dark points to a flag bit.
+
+- **Settings (build 12):** `carflags <hex>` sets bytes 1–3 of the MQB frame in car sim.
+  `carwalk on` flips each of the 24 bits in turn, 2 s flipped then 1 s back so each change
+  is seen against the base, at brightness `carfixed`, and logs every step. It switches
+  itself off after 72 s and prints the module line, so the console app's switch follows.
+  Both are car sim settings: never saved, so a restart is always back to `F9 FF 3F`.
+  Normal mode still sends the fixed `F9 FF 3F`; once a bit is known it can become a
+  real setting.
+- **Console app:** a spec in angle brackets (`<hex>`) gets a text box. The demo board walks too.
+- **Checked:** firmware builds without warnings; in the demo the walk logs 24 steps and turns
+  itself off.
+- **Bench result (build 12):** buttons on J2, carsim, full walk: no LED changed at any step,
+  Distance lit throughout, and the backlight never went out either. The buttons apparently
+  read only byte 0. The dark Distance LED in the car must come from something else in the
+  car's traffic.
+
+## 24. "Events only" keeps what we don't understand (14 Nov)
+
+Request: the log's "Events only" should also show unknown messages. Until now it kept key
+presses, brightness changes and damaged frames, and hid every other frame.
+
+- **Rule:** per frame ID the console app knows which bits change in normal traffic or are
+  decoded elsewhere: brightness, key codes, counters, CRCs, the held flag, the TA bit, the
+  J1158 sensor values, the wheel temperature. A change in any other bit is kept, described as
+  `byte 1 F9 → B9`. A frame ID it has no name for is kept the first time it shows up
+  ("first seen") and on every change; a change in length too. Diagnostics (`0x3C`/`0x3D`)
+  are always kept.
+- **Effect:** `0x0D` bytes 1–3, `0x0F` byte 3 apart from the TA bit (the cruise state,
+  `2A`/`6A`/`10`), `0x13` and `0x3A` byte 1 now show up when they change. So does the carwalk.
+- **Checked:** demo in car sim with carwalk on: every flag change is listed, and no routine
+  `0x0E`/`0x0F` frame is.
+
+## 24. Sweeping whole bytes of `0x0D` (14 Nov)
+
+The bit walk only tried 24 of the 2^24 combinations of bytes 1–3: a field of two or more bits,
+or an exact value like the ID's `7F`, never shows up in it. All combinations would take years,
+so the next best is one byte at a time through all 256 values, which catches anything that
+lives within one byte. Request: loop it, quickly.
+
+- **Settings (build 13):** `carwalk` is now `off|bits|byte1|byte2|byte3`; `on` still works and
+  means `bits`. `byte1`–`byte3` set that byte to `t / 120 ms mod 256`, the other two from
+  `carflags`, and loop until `carwalk off`. 120 ms is two car sim `0x0D` frames (every 60 ms),
+  so every value reaches the buttons; one round is 31 s. Every value is logged.
+- **Checked:** firmware builds without warnings; webapp builds; in the demo `carwalk byte2`
+  logs `00`, `01`, … and wraps. **Not run on a board yet.**
+
+## 25. Stock ID.3 touch panel on the bench (20 Nov)
+
+Test: the stock capacitive touch panel of an ID.3 (MEB) on J2, through the same cable and
+6-pin plug that lights the MQB set. Board build 13, hardware A, `mode carsim`.
+
+- **Result:** no backlight, and the panel never answers `0x8E` or `0xCF`: every poll logs
+  "no response". The same with the MQB format of `0x0D` and with the ID's own format
+  (`backlight carframe id`, `carmode fixed`, `carfixed 100`, so `64 7F 64 3F`).
+- **Not the board or the cable:** the same cable lights the MQB set, and pins 1–3 (GND,
+  KL30a, LIN) are in the same places on both connectors, so the panel gets the same 12 V
+  and the same LIN frames.
+- **Most likely cause, not proven:** the panel needs the car's CAN before it starts. Pins 4/5
+  (CAN-L/CAN-H) go nowhere, since J2 has no CAN pins, and the bench has no CAN bus anyway.
+  waldo22 ([post #76](https://www.vwidtalk.com/posts/339769/)) says the capacitive buttons
+  use CAN for things like when to turn on the backlight, while the MQB set lights as soon as
+  LIN runs (JohnnyForElectric, p7). Silent on LIN, not just dark, points to the panel's chip
+  waiting for a CAN wake-up.
+- **Consequence:** a stock panel can't be tested on this bench, and it stays dark on the
+  adapter harness in the car too, because that harness insulates CAN. It only works on the
+  original harness, or with CAN-L/CAN-H wired straight from the car to the panel, past the
+  adapter. For the adapter itself nothing changes: the MQB set is the test that counts.
+- **Not checked:** the panel's current draw (asleep or unpowered) and its part number.
+
+## 26. First drive in normal mode: LIN wires swapped, `lin swapped` (21 Nov)
+
+In the car, board build 13, hardware A. The board had been left in `mode passive` from
+bring-up step 3, so the buttons got the car's `32 7F 32 3F` and stayed dark. In `mode normal`
+they stayed dark too.
+
+- **Symptom:** with the backlight module on, the log showed `C 0D   -> W 64 F9 FF 3F 55`
+  without the car's data bytes, and after every `0x0D` the next `8E` and `CF` polls were
+  missing (3 of 4 pairs per cycle). With the module off, normal mode logged
+  `C 0D 64 7F 64 3F 6B` and all polls. Same at `backlight level 0`, so not the LEDs' current.
+  20 ms is the block timeout in `bus_poll`.
+- **`trace` (build 14):** a debug command that samples car RXD/TXD, wheel RXD/TXD, the
+  injector's TX and the bypass in the main loop around the next `0x0D` rewrite, plus every
+  UART0 read with its error flags. It showed every header bit first on **wheel RXD** with
+  wheel TXD high, then copied to car TXD and seen on car RXD: the car's master is on J2. The
+  rewrite went out on J2 into the car's own response (the car stopped after its first byte,
+  a bit error every cycle), the buttons on J1 got nothing, and the polls in the 20 ms block
+  never reached them.
+- **Cause:** the harness's two LIN wires are swapped: clock-spring half on J2-3, buttons on
+  J1-3. GND, KL30a and SIG pass straight through, so nothing else shows it, and the bridge
+  copies both directions, so buttons and passive mode work. It can't be re-pinned here.
+- **`lin normal|swapped` (build 15):** a stored setting (flash record `0xF1`, skipped by older
+  firmware). `swapped` exchanges the car and wheel pins at start-up; the car side is read with
+  UART1 on GP5 and the injector becomes UART0 TX on GP12 (free on both types). Saves only
+  this and restarts, like `cpu`. Type A only: type B's J2 RXD is GP27, which no UART reads.
+  `status` prints a `lin:` line; the console app knows it, also in the demo.
+- **Pull-ups:** with `swapped`, R1 (1 kΩ master pull-up) is on the car's side next to the
+  car's own, and the buttons' side has only slave pull-ups. In the trace the buttons' line
+  rises in about 12 µs, against 52 µs per bit.
+- **Result (build 15, `lin swapped`, normal mode):** `C 0D 64 7F 64 3F 6B   -> W 64 F9 FF 3F 55`,
+  4 `8E`/`CF` pairs per `0x0D` (144/144 per 36), the trace shows the board driving only J1 for
+  `0x0D` and the buttons answering `8E`/`CF` in full. **The buttons light up.**
+- **Toolchain on the Mac:** cmake/ninja (Homebrew), Arm GNU Toolchain 14.2 in `~/tools`,
+  Pico SDK 2.3.1 in `~/pico-sdk`, build folder `firmware/build-mac`, flashed with Homebrew
+  `picotool load -x -f` (macOS blocks writing the `RPI-RP2` drive without volume access).
+- **Bring-up step 4, checked by the owner in the car (21 Nov):** every button, the heated
+  wheel, Travel Assist with hands-on detection, no fault codes, the backlight going dark after
+  lock, and `backlight mode follow` dimming along with the car: all as expected. Remaps
+  (step 4's second half) not tried yet.
+
 ---
 
 ## Tooling notes

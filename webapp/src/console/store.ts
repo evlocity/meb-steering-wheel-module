@@ -5,6 +5,7 @@ import {
   KEY_0E_TA,
   KEY_0F_IDLE,
   OPERATION_MODES,
+  describeFrame,
   hex,
   lightFormat,
   moduleLabel,
@@ -13,6 +14,21 @@ import {
   type Mode,
 } from './lin';
 import { t } from '../i18n';
+
+/**
+ * Bits that change in normal traffic or are decoded elsewhere (brightness, keys, counters, CRCs,
+ * sensor values), per byte. A change in any other bit is something we don't understand yet, so
+ * "Events only" keeps it. 'all' = the whole frame is routine; IDs not listed are unknown.
+ */
+const ROUTINE_BITS: Record<number, readonly number[] | 'all'> = {
+  0x0d: [0xff], // brightness; bytes 1-3 are unmapped flags
+  0x0e: [0xff, 0xff, 0x00, 0xff], // counter, key code, held flag
+  0x0f: [0xff, 0xff, 0xff, 0x40], // CRC, counter, key code, Travel Assist bit
+  0x11: 'all', // hands-on sensor values
+  0x13: [],
+  0x3a: [0xff], // wheel temperature
+};
+const DIAG_IDS = new Set([0x3c, 0x3d]);
 
 export type LogKind = '' | 'tx' | 'event' | 'key' | 'warn' | 'bad' | 'light';
 
@@ -104,7 +120,7 @@ type Pending =
   | { kind: 'save' | 'defaults' | 'revert' }
   | { kind: 'on' | 'off' | 'module-defaults'; module: string };
 
-const NOT_MODULES = new Set(['firmware', 'hardware', 'mode', 'cpu', 'settings', 'carsim', 'error', 'sleep', 'commands', 'modules']);
+const NOT_MODULES = new Set(['firmware', 'hardware', 'lin', 'mode', 'cpu', 'settings', 'carsim', 'error', 'sleep', 'commands', 'modules']);
 
 /** A restart the board announced: into another operation mode, or at another processor speed (MHz). */
 const CLEAR_ON_RECONNECT_KEY = 'log.clearOnReconnect';
@@ -117,7 +133,7 @@ function readFlag(key: string) {
   }
 }
 
-export type Restart = { mode: Mode } | { cpu: number } | { defaults: true };
+export type Restart = { mode: Mode } | { cpu: number } | { lin: string } | { defaults: true };
 
 class ConsoleStore {
   link: Link | null = null;
@@ -128,6 +144,7 @@ class ConsoleStore {
   notice: Notice | null = null;
 
   build: number | null = null; // firmware build the board reports; null before build numbers
+  lin: string | null = null; // LIN wiring: normal (car on J1) or swapped (car on J2); null before build 15
   hardware: string | null = null; // hardware type (A, B) the firmware found; null on firmware that only knows type A
   mode: Mode | null = null;
   carsimState: string | null = null;
@@ -322,6 +339,7 @@ class ConsoleStore {
   private resetBoard() {
     this.build = null;
     this.hardware = null;
+    this.lin = null;
     this.mode = null;
     this.carsimState = null;
     this.cpu = null;
@@ -329,6 +347,7 @@ class ConsoleStore {
     this.settingsSaved = null;
     this.carBrightness = null;
     this.frames.clear();
+    this.lastGood.clear();
     this.total = 0;
     this.badFrames = 0;
     this.dropped = 0;
@@ -433,6 +452,12 @@ class ConsoleStore {
     } else if ((m = line.match(/^cpu: (\d+) MHz(?: saved)?, restarting/))) {
       this.restarting = { cpu: Number(m[1]) };
       this.setNotice({ status: 'info', text: t.notices.restarting });
+    } else if ((m = line.match(/^lin: (normal|swapped) saved, restarting/))) {
+      this.restarting = { lin: m[1] };
+      this.setNotice({ status: 'info', text: t.notices.restarting });
+    } else if ((m = line.match(/^lin: (normal|swapped)\b/))) {
+      this.lin = m[1];
+      return '';
     } else if ((m = line.match(/^defaults: (saved, )?restarting/))) {
       if (this.pending?.kind === 'defaults') this.pending = null;
       if (m[1]) this.toast('success', t.toasts.allDefaults);
@@ -618,6 +643,9 @@ class ConsoleStore {
 
     let kind: LogKind = '';
     let routine = true;
+    const changes = f.check === 'ok' ? this.unknownChanges(f.id, f.data) : null;
+    if (changes) routine = false;
+    if (DIAG_IDS.has(f.id)) routine = false; // diagnostics are rare: always worth seeing
     if (f.check === 'bad checksum' || f.check === 'bad crc' || f.check === 'bad parity') {
       s.bad++;
       this.badFrames++;
@@ -693,7 +721,30 @@ class ConsoleStore {
     }
     if (events.length) kind ||= 'key';
     this.keyHeld = this.held0E !== 0 || this.held0F !== KEY_0F_IDLE || this.heldTA;
-    return { kind, routine, desc: events.length ? events.join(' · ') : undefined };
+    let desc = events.length ? events.join(' · ') : undefined;
+    if (changes) desc = [desc ?? describeFrame(line) ?? t.describe.unknownFrame, changes].join(' · ');
+    return { kind, routine, desc };
+  }
+
+  private lastGood = new Map<number, number[]>();
+
+  /**
+   * What changed in this frame that we don't decode: an ID we don't know (and its first frame),
+   * or a known frame's unmapped bits. Null when there's nothing new.
+   */
+  private unknownChanges(id: number, d: number[]): string | null {
+    const prev = this.lastGood.get(id);
+    this.lastGood.set(id, d);
+    if (DIAG_IDS.has(id)) return null; // rare and decoded: never routine, see below
+    const mask = ROUTINE_BITS[id];
+    if (mask === 'all') return null;
+    if (!prev) return mask ? null : t.describe.firstSeen;
+    if (prev.length !== d.length) return t.describe.lengthChanged(prev.length, d.length);
+    const changed = d
+      .map((b, i) => ({ i, from: prev[i], to: b }))
+      .filter(({ i, from, to }) => ((from ^ to) & ~(mask?.[i] ?? 0) & 0xff) !== 0)
+      .map(({ i, from, to }) => t.describe.byteChanged(i, hex(from), hex(to)));
+    return changed.length ? changed.join(', ') : null;
   }
 }
 

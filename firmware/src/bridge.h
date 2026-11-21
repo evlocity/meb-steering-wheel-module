@@ -9,14 +9,14 @@ typedef union {
     struct {
         // Car->wheel mirroring suppressed, wheel side held recessive. Set and cleared by core0.
         volatile bool block_c2w;
-        // Wheel TXD follows PIN_INJECT (UART1 TX). Set by core0 once UART1 is loaded, cleared by
-        // core1 when UART1 goes idle.
+        // Wheel TXD follows g_board.inject (the injector UART's TX). Set by core0 once that UART is
+        // loaded, cleared by core1 when it goes idle.
         volatile bool inject;
         // Relayed frame: nothing is mirrored, so the wheel's response stays off the car side.
         // Set by core0 at the PID; cleared by core0 once that response is in, or by core1
         // RELAY_MAX_US after g_relay_since.
         volatile bool relay;
-        // Car TXD follows PIN_INJECT: the adapter answers the car. Set and cleared like inject.
+        // Car TXD follows g_board.inject: the adapter answers the car. Set and cleared like inject.
         volatile bool answer;
     };
     volatile uint32_t any;

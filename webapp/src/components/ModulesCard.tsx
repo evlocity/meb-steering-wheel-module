@@ -24,9 +24,10 @@ import { useConsole } from '../useConsole';
 import { Panel } from './Panel';
 import { t } from '../i18n';
 
-// The firmware's help gives each setting a spec like "follow|fixed", "0-100" or "auto|0-100";
-// the controls are built from that, so new modules need no changes here.
+// The firmware's help gives each setting a spec like "follow|fixed", "0-100", "auto|0-100" or
+// "<hex>" (free text); the controls are built from that, so new modules need no changes here.
 function parseSpec(spec: string) {
+  if (/^<.*>$/.test(spec)) return null;
   const parts = spec.split('|');
   const range = parts.map((p) => p.match(/^(\d+)-(\d+)$/)).find(Boolean);
   return {
