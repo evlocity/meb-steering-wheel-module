@@ -74,6 +74,23 @@ export const en = {
     notSupported: "This firmware version can't change the processor speed. Update the firmware to get this option.",
   },
 
+  lin: {
+    title: 'LIN wiring',
+    option: { normal: 'Normal: car on J1', swapped: 'Swapped: car on J2' } as Record<string, string>,
+    hint: "Normal: the car's LIN wire on J1, the buttons' on J2. Choose swapped only for a harness wired the other way round that can't be re-pinned: the buttons work, but stay unlit.",
+    hardwareB: "Hardware B can't swap the LIN wires in firmware. Wire the car's LIN to J1 and the buttons' to J2.",
+    descriptions: {
+      normal:
+        'The board reads the car on J1 and sends the rewritten backlight frame to the buttons on J2. This is how the harness is meant to be wired.',
+      swapped:
+        "The board reads the car on J2 and sends the rewritten backlight frame to the buttons on J1. Only for a harness with the LIN wires crossed: on a correctly wired harness the board's frame collides with the car's own, the car misses button polls and the buttons stay dark.",
+    } as Record<string, string>,
+    confirmTitle: (lin: string) => (lin === 'swapped' ? 'Swap the LIN wires (car on J2)?' : 'Set the LIN wiring to normal (car on J1)?'),
+    confirmNote: 'The board saves the LIN wiring to flash and restarts. Other unsaved changes are kept until power-off.',
+    save: 'Save and restart',
+    notSupported: "This firmware version can't swap the LIN wires. Update the firmware to get this option.",
+  },
+
   carsimDanger: {
     title: 'Danger: do not use car sim when already installed in the car',
     lead: 'Car sim is not allowed while the board is installed in the car, and must not be left on when the board goes into the car.',

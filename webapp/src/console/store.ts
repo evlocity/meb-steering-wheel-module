@@ -455,8 +455,11 @@ class ConsoleStore {
     } else if ((m = line.match(/^lin: (normal|swapped) saved, restarting/))) {
       this.restarting = { lin: m[1] };
       this.setNotice({ status: 'info', text: t.notices.restarting });
-    } else if ((m = line.match(/^lin: (normal|swapped)\b/))) {
+    } else if ((m = line.match(/^lin: (normal|swapped)(?: \(|$)/))) {
       this.lin = m[1];
+      return '';
+    } else if (/^lin: swapped is set, but /.test(line)) {
+      this.lin = 'normal'; // stored, but this hardware can't: the board runs normal
       return '';
     } else if ((m = line.match(/^defaults: (saved, )?restarting/))) {
       if (this.pending?.kind === 'defaults') this.pending = null;
