@@ -75,9 +75,9 @@ export const en = {
   },
 
   lin: {
-    title: 'LIN wiring',
-    option: { normal: 'Normal: car on J1', swapped: 'Swapped: car on J2' } as Record<string, string>,
-    hint: "Normal: the car's LIN wire on J1, the buttons' on J2. Choose swapped only for a harness wired the other way round that can't be re-pinned: the buttons work, but stay unlit.",
+    title: 'Swap LIN wires',
+    option: { normal: 'Normal', swapped: 'Swapped' } as Record<string, string>,
+    hint: 'Swap car/wheel connectors. (hardware A only)',
     hardwareB: "Hardware B can't swap the LIN wires in firmware. Wire the car's LIN to J1 and the buttons' to J2.",
     descriptions: {
       normal:

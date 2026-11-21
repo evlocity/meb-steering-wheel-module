@@ -145,7 +145,7 @@ function LinSetting() {
           </Text>
         </Box>
         <Flex gap="2" align="center">
-          <NativeSelect.Root size="sm" width="48" disabled={!canSave}>
+          <NativeSelect.Root size="sm" width="32" disabled={!canSave}>
             <NativeSelect.Field
               aria-label={t.lin.title}
               value={hardwareB ? 'normal' : lin}
