@@ -812,7 +812,7 @@ shows the board's firmware version and, from build 8, its hardware type. The pag
 * **Adapter settings** below it: **Processor speed** is a 48/125 MHz dropdown (48 MHz until
   the board reports its speed) with its own **Save and restart** button, which saves only
   the speed and restarts the board (125 MHz asks first). On firmware before
-  build 3 it is greyed out with a note to update. **Swap LIN wires** below it works the same
+  build 3 it is greyed out with a note to update. **Swap connectors** below it works the same
   way: Normal (car on J1) or Swapped (car on J2), saved on its own with a restart, and it
   always asks first. It is always shown, but greyed out on hardware B (which can't swap)
   and on firmware before build 15;

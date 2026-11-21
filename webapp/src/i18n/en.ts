@@ -75,7 +75,7 @@ export const en = {
   },
 
   lin: {
-    title: 'Swap LIN wires',
+    title: 'Swap connectors',
     option: { normal: 'Normal', swapped: 'Swapped' } as Record<string, string>,
     hint: 'Swap car/wheel connectors. (hardware A only)',
     hardwareB: "Hardware B can't swap the LIN wires in firmware. Wire the car's LIN to J1 and the buttons' to J2.",
