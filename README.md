@@ -649,14 +649,14 @@ fresh, without whatever it had seen before it was switched off. There are two mo
 The carsim settings are never saved, like the carsim mode itself: they start at their
 defaults after every restart, and changing them is no unsaved change.
 
-**`buttons`** (on by default, no remaps): the car gets another button than the one pressed
+**`buttons`** (on by default; out of the box `previous` sends `up` and `next` sends `down`): the car gets another button than the one pressed
 on the wheel. Every button is a setting, and its value is the button the car gets instead,
 or `none`:
 
 ```
 buttons view ok        the View button now works as OK
 buttons view none      View is View again
-buttons defaults       no remaps at all
+buttons defaults       back to previous = up and next = down, nothing else remapped
 ```
 
 | Button | Frame | Code | | Button | Frame | Code |

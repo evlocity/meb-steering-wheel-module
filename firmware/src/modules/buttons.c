@@ -62,7 +62,7 @@ typedef struct {
 } remap_t;
 
 static remap_t s;
-static const remap_t defaults = {{0}};
+static const remap_t defaults = {{[9] = 3, [8] = 4}};  // previous -> up, next -> down
 static const uint8_t ids[] = {KEYS_ID, CRUISE_ID};
 
 // What the wheel last reported in each frame, and when. Each frame's handler forgets the other

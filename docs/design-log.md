@@ -965,6 +965,14 @@ before the car's byte 0 arrives (§2), the first `0x0D` after a boot went out at
 - Not yet checked in the car. If the flash stays, log the first `0x0D` frames after an
   unlock: the car may itself send a high byte 0 while it wakes up.
 
+## 30. Track keys as up/down by default (24 Nov, build 17)
+
+The `buttons` defaults now send `up` for `previous` and `down` for `next` (the ID.4 uses
+up/down for the previous and next track as well, and the other project's defaults are the
+same, [feature-ideas.md](feature-ideas.md)). A blank board starts with them; a board that has
+saved settings keeps its own until `buttons defaults` or `defaults`. The web app's demo board
+starts the same way.
+
 ---
 
 ## Tooling notes

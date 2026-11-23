@@ -82,6 +82,7 @@ interface RemapSettings {
   sent: Record<string, string>; // button -> the button the car gets instead
 }
 const copyRemap = (r: RemapSettings): RemapSettings => ({ on: r.on, sent: { ...r.sent } });
+const REMAP_DEFAULTS: Record<string, string> = { previous: 'up', next: 'down' }; // as the firmware's defaults
 
 // A simulated board that prints what the firmware prints, so the console can be tried without hardware.
 class DemoBoard {
@@ -90,8 +91,8 @@ class DemoBoard {
   private lin = 'normal'; // LIN wiring, saved straight away like the speed
   private live: LightSettings = { ...LIGHT_DEFAULTS };
   private saved: LightSettings = { ...LIGHT_DEFAULTS };
-  private remap: RemapSettings = { on: true, sent: {} };
-  private savedRemap: RemapSettings = { on: true, sent: {} };
+  private remap: RemapSettings = { on: true, sent: { ...REMAP_DEFAULTS } };
+  private savedRemap: RemapSettings = { on: true, sent: { ...REMAP_DEFAULTS } };
   private heldFrames = new Map<number, number[]>(); // the wheel's last response per relayed frame
   private wheelKey = 0; // what the wheel last reported, for remaps that cross frames
   private wheelCruise = KEY_0F_IDLE;
@@ -509,8 +510,8 @@ class DemoBoard {
         this.restart('defaults: saved, restarting', () => {
           this.live = { ...LIGHT_DEFAULTS };
           this.saved = { ...LIGHT_DEFAULTS };
-          this.remap = { on: true, sent: {} };
-          this.savedRemap = { on: true, sent: {} };
+          this.remap = { on: true, sent: { ...REMAP_DEFAULTS } };
+          this.savedRemap = { on: true, sent: { ...REMAP_DEFAULTS } };
           this.unsaved = false;
         });
       } else if (w[0] === 'mode' && w.length === 2) {
@@ -573,7 +574,7 @@ class DemoBoard {
           this.unsaved = true;
           this.out(this.buttonsLine());
         } else if (w.length === 2 && w[1] === 'defaults') {
-          r.sent = {};
+          r.sent = { ...REMAP_DEFAULTS };
           this.unsaved = true;
           this.out(this.buttonsLine());
         } else if (w.length === 3 && !r.on) {
