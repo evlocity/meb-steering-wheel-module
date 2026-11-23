@@ -44,7 +44,9 @@ static uint32_t walk_start_ms;
 static int walk_shown = -1;  // last walk step logged
 static const uint8_t ids[] = {LIGHT_ID};
 
-static volatile uint8_t car_level = LIGHT_MAX;  // last valid byte 0 from the car; full until then
+// Last valid byte 0 from the car. Dark until then: the first 0x0D after a wake-up goes out
+// before the car's has been read, and full would flash the buttons on every unlock.
+static volatile uint8_t car_level = 0;
 static int carsim_last = -1;                     // last brightness carsim reported
 
 static uint8_t __not_in_flash_func(wheel_level)(uint8_t car) {
@@ -135,7 +137,7 @@ static int carsim(uint8_t id, uint8_t *data) {
 }
 
 static void load(void) {
-    car_level = LIGHT_MAX;
+    car_level = 0;
     carsim_last = -1;
     walk = WALK_OFF;
 }

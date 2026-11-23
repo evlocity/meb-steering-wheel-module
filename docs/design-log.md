@@ -950,6 +950,21 @@ they stayed dark too.
   lock, and `backlight mode follow` dimming along with the car: all as expected. Remaps
   (step 4's second half) not tried yet.
 
+## 29. Backlight flash on unlock (24 Nov, build 16)
+
+In the car the buttons sometimes lit up at full brightness for about half a second on
+unlock, then dimmed to the car's level. The board boots from cold on every wake-up, and the
+backlight module started with the car's brightness at 100 %. Because the rewrite sends byte 0
+before the car's byte 0 arrives (§2), the first `0x0D` after a boot went out at full.
+
+- Build 16 starts at 0 instead, so that first frame is dark (or `min`) and the light comes on
+  with the car's level one `0x0D` (120 ms) later. Fixed mode is unchanged.
+
+**Still open**
+
+- Not yet checked in the car. If the flash stays, log the first `0x0D` frames after an
+  unlock: the car may itself send a high byte 0 while it wakes up.
+
 ---
 
 ## Tooling notes
