@@ -289,6 +289,9 @@ About $35 from a VW dealer or VW parts shop. The adapter is spliced into this ha
 into the car's own wiring, so swapping the original back restores stock (README §3,
 "Harness"). The number is listed for the 2024–25 ID.4: **check it fits the ID.3 before
 ordering.** The J453 female connector itself (`5WA 972 705 A`) is hard to source.
+A plug-in board would need TE `2331710-1` (6-pin female header, NanoMQS 0.50) and a male
+plug to mate with it, which hasn't been found; the car's plugs seem to come only with a VW
+harness, not on their own (README §3, "Harness").
 
 ### USB isolator
 

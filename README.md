@@ -26,6 +26,8 @@ More documentation:
 * [`docs/design-log.md`](docs/design-log.md): how rev A, the smaller rev B board and the ESP32
   board rev C got here, with the reason for each design decision, the alternatives that were
   dropped, and tooling notes.
+* [`docs/feature-ideas.md`](docs/feature-ideas.md): features to add later (wheel temperature,
+  long-press remaps, …), partly from comparing with waldo22's MQB-to-MEB translator.
 
 ---
 
@@ -579,8 +581,12 @@ openscad -o adapter_case_lid.stl -D 'part="lid"' adapter_case.scad
 ### Harness (reversible)
 
 The female J453 connector (`5WA 972 705 A`) is hard to source (waldo22, p6). waldo22
-has since found the board-side male connector (p12), so a plug-in version of this
-board is possible later. For now, buy a spare airbag / MFSW harness
+has since found the board-side connector (p12): TE **`2331710-1`**, a 6-pin female
+header (NanoMQS 0.50, 1.65 mm pitch, right-angle SMD), the one on the car side of his
+board ([MQB_to_MEB_button_LIN_translator](https://github.com/waldo22/MQB_to_MEB_button_LIN_translator)
+README). The male plug that mates with it hasn't been found: the car's plugs seem to
+come only with a VW harness, not on their own. So a plug-in version of this board is
+possible later. For now, buy a spare airbag / MFSW harness
 **`14A 971 584`** (~$35) and splice the adapter into that. That part number is listed
 for the 2024–25 ID.4, so check it for an ID.3 before ordering:
 
