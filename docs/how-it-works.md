@@ -4,6 +4,12 @@ A plain-language tour of the adapter board and every part on it. The full techni
 version is in the [README](../README.md) §2–§3; the reasons behind each choice are in
 [design-log.md](design-log.md).
 
+This guide describes rev A and rev B, the boards with the RP2040. Rev C (`hardware-v3/`) works
+the same way with a few other parts: an ESP32-S3-Zero module as the brain, a step-down
+converter (U4 with L1) instead of the 5 V regulator, and smaller packages on both sides of a
+board the size of the module. It also has a temperature sensor (TH1) in the middle of the
+board. Its parts are listed in the README, §3.
+
 ## The problem
 
 The steering-wheel buttons talk to the car over **one wire, called LIN**. Several times a

@@ -23,8 +23,9 @@ More documentation:
   every component does.
 * [`docs/ordering.md`](docs/ordering.md): the JLCPCB order, where every other part comes
   from, what is still needed, and test equipment.
-* [`docs/design-log.md`](docs/design-log.md): how rev A and the smaller rev B board got here,
-  with the reason for each design decision, the alternatives that were dropped, and tooling notes.
+* [`docs/design-log.md`](docs/design-log.md): how rev A, the smaller rev B board and the ESP32
+  board rev C got here, with the reason for each design decision, the alternatives that were
+  dropped, and tooling notes.
 
 ---
 
@@ -344,10 +345,138 @@ on rev A.
 Before ordering rev B, check the part orientations in JLCPCB's placement viewer again (D4 and
 TVS1 are turned 180° compared with rev A). A rev B board needs firmware build 8 or newer.
 
+### Hardware v3 (rev C): ESP32, a board the size of the module
+
+[`hardware-v3/`](hardware-v3/) is the board for an ESP32 instead of the RP2040, so that the
+adapter can later talk to a phone over Wi-Fi or Bluetooth and take firmware updates that way.
+The board is a carrier of **18.0 × 23.5 mm**, the outline of the module that sits on top of it:
+70 % less area than rev A and 58 % less than rev B. Rev A and rev B are unchanged.
+**There is no firmware for rev C yet** (§4), and it has not been ordered or built.
+
+| | Rev B ([`hardware-v2/`](hardware-v2/)) | Rev C ([`hardware-v3/`](hardware-v3/)) |
+|---|---|---|
+| Board | 48.2 × 21.0 mm, 2 layers | **18.0 × 23.5 mm**, 4 layers (GND plane and a power layer inside) |
+| Module | Waveshare RP2040-Zero, beside the parts | Waveshare **ESP32-S3-Zero**, over the parts |
+| Parts | All on the top | 17 on the top under the module, 10 on the bottom |
+| Connectors | On the top, side by side on the right edge | On the bottom: J1 at the USB end, J2 at the other end. Same pins |
+| Supply | TPS7B8150 linear regulator, 5 V | LMR16006Y step-down converter, 4.6 V, through D5 |
+| Transceivers | TJA1021T/20, SO-8 | TJA1021TK/20, HVSON-8 (3 × 3 mm): the same chip |
+| Height | about 10 mm with the pin tails | about 12.6 mm: connectors 4.3, board 1.6, gap 2.5, module 4.2 |
+| Assembly at JLCPCB | One side | Both sides. The module is still soldered by hand |
+
+![Rev C, bottom](hardware-v3/render/bottom.png)
+
+* **Module:** the [ESP32-S3-Zero](https://www.waveshare.com/wiki/ESP32-S3-Zero) has the
+  RP2040-Zero's outline and pin rows, two processor cores (the firmware gives one core to the
+  bit-level bridge, §2.1), Wi-Fi and Bluetooth LE with a ceramic antenna on the module, 4 MB
+  flash and a USB-C socket. Looked at and dropped: the Arduino Nano ESP32 (18 × 45 mm, twice
+  as long; it does bring its own 6–21 V converter) and ESP32-C3 boards (one core, and the
+  ESP32-C3-Zero has its USB lines on two of the pins used here).
+* **Stack:** the module stands on its two 1×9 pin headers, 2.5 mm above the board, as on rev A
+  and B. The "-M" version comes with the headers soldered on. The tallest part underneath, L1,
+  is 2.0 mm: **use normal headers with a 2.5 mm spacer, not low-profile ones, and don't solder
+  the module flat.** Trim the pins under the board to about 2 mm.
+* **Top, under the module:** both transceivers (U2, U3), the step-down converter (U4, L1, D2,
+  C1, C7, R2, R3), D5, R4, C5, the master pull-up R1 + D4 and the temperature sensor (TH1, R6,
+  C8).
+* **Bottom:** J1 and J2, the bypass relay K1 with R5, D1, TVS1, C2, C3, C4 and C6. SIG and KL30
+  run straight from J1 to J2, and each LIN half straight from its connector to K1. GND goes
+  from J1 to J2 through the plane, with two vias at each connector.
+* **Pin names on the bottom:** `CAR` and `WHEEL` beside the connectors, and `SIG KL30 LIN GND`
+  across the four lines above J2. The lines run straight, so the names hold for J1 too. J2's
+  fifth pin, at the end past GND, is not connected.
+* **Supply:** a linear regulator would have to burn about 1 W: the ESP32 draws on the order
+  of 100 mA with its radio on, and 340 mA in peaks. U4 is a 60 V, 0.6 A step-down converter at 2.1 MHz, set
+  to 4.6 V by R2/R3 (0.765 V × (1 + 100k / 20k)). It feeds the module's 5V pin through D5; the
+  module's own regulator makes 3.3 V. U4's enable pin hangs on U2's INH with R4 as pull-down,
+  exactly like the regulator's EN before: asleep, the ESP32 has no power.
+* **USB with 12 V connected:** D5 keeps USB power out of U4 and off the 12 V side. The 5V pin
+  gets about 4.2 V from the adapter, less than a USB port's 5 V, so a port that is switched on
+  feeds the module and nothing flows back into it. The module wires its 5V pin straight to the
+  USB socket, so a port that is switched *off* would still be fed with about 4 V: unplug USB
+  before the computer goes off, or keep using the isolator.
+* **Protection:** D1 is now an RB160MM-60 (60 V, 1 A), the same part as D2. TVS1 is an SMF26A
+  (200 W) instead of the SMAJ26A (400 W): the larger one fits neither under the module (too
+  tall) nor on the bottom.
+* **Antenna:** the module's antenna is at the end over J2. The GND plane stops 2.9 mm short of
+  that edge, but the connector and its wires are still under it. The phone only has to reach
+  it from under a metre; check the signal strength at bring-up.
+* **Temperature:** TH1, a 10 kΩ NTC thermistor, measures the board. It sits in the middle of
+  the top side, in the gap under the module: the point furthest from every outside surface,
+  right above K1 and under the module's middle. Its ground pad goes into the GND plane through
+  the via beside it, so it follows the board and not one part. With R6 (10k to the module's
+  3V3 pin) it makes a divider on GP2, filtered by C8: 1.65 V at 25 °C, 0.97 V at 50 °C,
+  0.42 V at 85 °C. Hot gives a low voltage, where the ESP32's ADC is at its best. The ESP32's
+  own sensor reads the chip itself, so the firmware gets both: the board and the processor.
+  Expect about ±2 °C (an estimate from the part tolerances). Below about −20 °C the voltage
+  gets too close to the 3.3 V rail for the ADC to measure.
+
+MCU pins (hardware type C). The seven LIN and bypass lines are on the module's right pin row,
+in the order of the parts they go to. None is a strapping pin or a UART0 pin, and all are
+high-impedance while the ESP32 starts, so the transceivers stay asleep and the bypass closed
+until the firmware runs. The temperature line is on the left row:
+
+| Line | ESP32-S3-Zero pin |
+|---|---|
+| U2 TXD / SLP_N / RXD (car side) | GP13 / GP12 / GP11 |
+| U3 TXD / SLP_N / RXD (wheel side) | GP10 / GP9 / GP8 |
+| K1 LED through R5 (bypass) | GP7 |
+| TH1 board temperature (analog) | GP2 (ADC1 channel 1) |
+| 5V, GND | supply from D5, ground |
+| 3V3 | out of the module, to R6 only |
+
+GP1 and GP3–GP6 are free, all on ADC1. GP3 is a strapping pin.
+
+No pull-up resistors on the RXD lines here either: the firmware has to switch on the ESP32's
+internal ones on GP11 and GP8.
+
+Parts that differ from rev A and B:
+
+| Ref | Part | Notes |
+|---|---|---|
+| U1 | Waveshare **ESP32-S3-Zero** (or -M, with headers) | Dual-core ESP32-S3FH4R2. Needs 3.7–6 V on its 5V pin. |
+| U2, U3 | NXP **TJA1021TK/20** (HVSON-8) | LCSC C2999369. |
+| U4 | TI **LMR16006YDDCR** (SOT-23-6) | 4–60 V in, 0.6 A, 2.1 MHz, 1 µA when off. LCSC C290195. |
+| L1 | Sunlord SWPA4020S6R8MT | 6.8 µH, saturates at 2.2 A (above U4's current limit), 4 × 4 × 2 mm. LCSC C83425. |
+| D1, D2 | ROHM RB160MM-60 (SOD-123F) | Reverse polarity; U4's catch diode. LCSC C323858. |
+| D5 | B5819WS (SOD-323) | U4's output to the module's 5V pin. LCSC C22624. |
+| TVS1 | Vishay SMF26A (SMF) | LCSC C1973422. |
+| D4 | 1N4148WS (SOD-323) | Was 1N4148W. LCSC C2128. |
+| C6 | 22 µF 25 V (0805) | U4's output capacitor. LCSC C45783. |
+| C7 | 100 nF 16 V (0402) | U4's bootstrap capacitor. LCSC C1525. |
+| R2, R3 | 100k, 20k (0402) | Set 4.6 V. LCSC C25741, C25765. |
+| R4, R5 | 100k, 330 (0402) | As before, in 0402. LCSC C25741, C25104. |
+| TH1 | Murata **NCP15XH103F03RC** (0402) | 10 kΩ ±1 % NTC, B 3380 K ±1 %, −40 to +125 °C. LCSC C77131. |
+| R6, C8 | 10k 1 %, 100 nF 16 V (0402) | TH1's divider resistor and filter. LCSC C25744, C1525. |
+
+K1, R1, C1–C5, J1 and J2 are the parts of rev A. The connector pins are the same, so a harness
+made for rev A or B fits.
+
+Checks: ERC 0 violations; DRC with all severities and schematic parity 0 violations and 0
+unconnected. A separate script compared every pad's net with `netlist.py` and found all tracks
+at 0°/45°/90° and 24 vias of 0.6/0.3 mm.
+
+`hardware-v3\build.ps1` regenerates everything from [`tools/netlist.py`](hardware-v3/tools/netlist.py)
+(parts and positions) and [`tools/routes.py`](hardware-v3/tools/routes.py) (traces and vias), as
+on rev B, and writes the fab files to [`fab/`](hardware-v3/fab/) and the renders to
+[`render/`](hardware-v3/render/). `build.ps1 -ExportOnly` keeps a board edited in KiCad.
+
+Still open for rev C:
+
+* **Firmware.** The firmware in this repository is for the RP2040. Rev C needs a port to the
+  ESP32-S3 before it does anything. The port also has to read TH1.
+* **Ordering.** Quoted at JLCPCB on 24 November 2026 with the temperature sensor ($159.72
+  for 5 assembled, before shipping and VAT), not ordered yet. Pin 1 and every
+  cathode were checked in JLCPCB's placement viewer on both sides; U4's rotation offset was
+  wrong and is fixed in `jlc_export.py`. Details: [`docs/ordering.md`](docs/ordering.md) §4.
+* **Not built.** The step-down converter is new in this project. Measure its output (4.6 V)
+  and U4's temperature on the first board before the module goes on.
+* No case.
+
 ### BOM
 
-The parts and connector pins below are the same for both board versions. The MCU pins differ:
-see the table under "Connector pins".
+The parts and connector pins below are the same for rev A and rev B; rev C's parts are in the
+section above. The MCU pins differ: see the table under "Connector pins".
 
 | Ref | Part | Notes |
 |---|---|---|
@@ -510,7 +639,8 @@ measurement ([post #157](https://www.vwidtalk.com/posts/343586/)).
 
 ## 4. Firmware
 
-[`firmware/`](firmware/): Pico SDK (C), RP2040.
+[`firmware/`](firmware/): Pico SDK (C), RP2040. It runs on rev A and rev B. Rev C has an
+ESP32-S3 and needs a port of this firmware, which has not been written.
 
 | File | Role |
 |---|---|

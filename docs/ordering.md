@@ -12,6 +12,9 @@ apply. The files to upload are `hardware-v2/fab/adapter-v2-gerbers.zip`,
 48.2 × 21.0 mm, and the placement check has to be done again: D4 and TVS1 are turned 180°
 compared with rev A.
 
+**Rev C** ([`hardware-v3/`](../hardware-v3/), the ESP32 board) is a different order: other
+parts, 4 layers and parts on both sides. It is in [§4](#4-rev-c-the-esp32-board).
+
 ## Status on 8 November 2026
 
 | Item | Status |
@@ -368,3 +371,147 @@ need a USB-UART plus software that generates LIN breaks; not worth it.
   pinout, the wire colours and what each pin should measure.
 - **VCDS or OBDeleven**, to scan for fault codes before and after installing.
 - The USB isolator and cable from §2 for logging.
+
+---
+
+## 4. Rev C (the ESP32 board)
+
+[`hardware-v3/`](../hardware-v3/) (README §3) was **quoted at JLCPCB on 24 November 2026 with
+the temperature sensor and is in the cart, not ordered and not paid**. There is no firmware for
+it yet.
+
+### Quote of 24 November 2026, board with the sensor (TH1, R6, C8)
+
+A new quote from the files of 24 November 00:05, same options as the quote of 23 November
+below, product description "DIY - HS Code 902300". **In the cart, not paid:** PCB
+**Y5-14025446A** ($18.10) and Standard PCBA **SMT026112366811-14025446A** ($141.62). The
+older project of 23 November, also named "adapter-v3-gerbers", holds the board without the
+sensor and is not in the cart.
+
+Checkout, stopped at the shipping step with DHL Express (DDP) selected (delivery address:
+the account's default):
+
+| | DHL Express (DDP) | DHL Express (IOSS) |
+|---|---|---|
+| Merchandise | $159.72 | $159.72 |
+| Shipping | $25.12 | $24.94 |
+| Customs duties & taxes | $45.55 | $38.78 |
+| Duty & tax disbursement fee | $8.27 | none |
+| **Grand total** | **$238.66** | **$223.44** |
+
+With IOSS only the VAT is prepaid: per JLCPCB's note, EU customs duty and the Union
+Handling Fee are then collected from the recipient on delivery, plus carrier fees. The cart
+showed a $10.00 coupon, which the checkout applies in the payment step, so the amount to pay
+should come out $10 lower. Still to do: Continue to Submit Order, coupon, pay.
+
+| Part | Contents | Price |
+|---|---|---|
+| PCB | 5 boards, 4 layers, 1.6 mm, blue, lead-free HASL, mark removed, 3-day build | $18.10 |
+| Standard PCBA | all 5 assembled, both sides, edge rails added by JLCPCB, 3-4 days | $141.62 |
+| **Total before shipping and VAT** | | **$159.72** |
+
+- $4.06 more than the board without the sensor ($155.66): parts $37.14 (22 items, +$0.35),
+  feeders loading $34.10 (+$3.10 for two more part types), SMT $1.39 (+$0.16), and $0.45
+  for Confirm Parts Placement, which this quote has on (Yes, "Do not confirm
+  automatically"). Setup $51.50, stencil $16.54 and packaging $0.50 as before.
+- Checks: gerbers read as 4 layers, 23.5 x 18 mm. All 22 BOM lines matched their LCSC
+  numbers and were confirmed, no shortage, no substitutes. Placement viewer, both sides: R6,
+  C8 and TH1 sit on their pads; pin 1 of U2, U3, U4 and K1, the cathodes of D1, D2, D4, D5
+  and TVS1, and J1 and J2 are as in the check below. The inner layers were not looked at
+  again (only the top layer changed).
+
+### Quote of 23 November 2026 (project "adapter-v3-gerbers"), board without the sensor
+
+Stopped on the quote form before Save to Cart. Still to do: walk Next to Quote & Order, set
+the product description (DIY) and shipping (DHL Express (DDP), Netherlands), Save to Cart, pay.
+
+| Part | Contents | Price |
+|---|---|---|
+| PCB | 5 boards, 4 layers, 1.6 mm, blue, lead-free HASL, mark removed, 3-day build | $18.10 |
+| Standard PCBA | all 5 assembled, both sides, edge rails added by JLCPCB, 3–4 days | $137.56 |
+| **Total before shipping and VAT** | | **$155.66** |
+
+- PCB: special offer $8.00, lead-free HASL $5.10, blue $5.00. Green would be $13.10, green
+  with leaded HASL $8.00. Without assembly the bare 18 × 23.5 mm board was $8.10 in blue.
+- Assembly: setup $51.50, stencil $16.54, parts $36.79, feeders loading $31.00, SMT $1.23,
+  packaging $0.50. Faster assembly (2–3 days) would add $49.63.
+- **2 assembled instead of 5: $136.86**, so three more assembled boards cost $18.80. 5 is the
+  smallest PCB quantity (custom quantities only in thousands).
+- Forced by the form: Economic assembly is greyed out; via covering is "Plugged" ("Tented is
+  upgraded to Plugged for free"); with Standard assembly the board is billed as 70 × 71.5 mm
+  with edge rails. "Depanel boards & edge rail before delivery" is left at No ($1.40 + $0.30
+  per board, one day more, if wanted): the boards arrive in their rails.
+- Left at JLCPCB's defaults: stackup not specified (JLC04161H-7628), no impedance control,
+  0.3 mm minimum via, flying-probe test, no layer sequence given.
+- **Confirm Parts Placement: set to Yes with "Do not confirm automatically"**, so the build
+  waits for approval in the order history. Rev A had it off; this is the user's choice.
+- The assembly terms box ("I agree to the Terms and Conditions of JLCPCB assembly Service")
+  comes pre-ticked.
+- Shipping estimate on the form: DHL Express $23.40. VAT not seen yet (cart).
+
+Checks done on JLCPCB's side:
+
+- Gerbers read as 4 layers, 23.5 × 18 mm. In the gerber viewer Inner1 is the GND plane (with
+  the cut-out under the antenna) and Inner2 the layer with the few tracks.
+- All 20 BOM lines matched the LCSC numbers below, all in stock, no substitutes.
+- **Placement viewer, both sides.** U4 (SOT-23-6) was 90° off: `JLC_ROT_OFFSET` for
+  `SOT-23-6` changed from 180 to 270 in `jlc_export.py`, CPL regenerated (U4 90 → 180) and
+  uploaded again. After that: pin 1 right on U2, U3, U4 and K1; cathodes right on D1, D2, D4,
+  D5 and TVS1; J1 and J2 open toward their short edges with pin 1 at the right end; the ten
+  bottom parts are on the bottom. JLCPCB shows the bottom as seen from below.
+- The viewer hung on "Processing files…" once; reloading the page fixed it. In its 3D mode a
+  drag turns the board, so use the zoom and arrow buttons.
+
+### What to upload
+
+- `hardware-v3/fab/adapter-v3-gerbers.zip`: four copper layers (`F_Cu`, `In1_Cu`, `In2_Cu`,
+  `B_Cu`), paste, mask and silkscreen for both sides, the outline and the drill files.
+- `hardware-v3/fab/jlcpcb-bom.csv` and `hardware-v3/fab/jlcpcb-cpl.csv`.
+
+### What differs from the rev A order
+
+- **PCB:** 4 layers, 18.0 × 23.5 mm, 1.6 mm. The stackup in the board file is JLCPCB's
+  standard 4-layer build (JLC04161H-7628). Smallest track and gap 0.2 mm, vias 0.3 mm hole in
+  a 0.6 mm pad, copper 0.5 mm from the edge.
+- **Assembly on both sides:** 17 parts on the top, 10 on the bottom. Economic assembly did
+  one side only when rev A was quoted, so expect Standard assembly here.
+- **Small board:** if the form asks for a panel or edge rails for assembly, let JLCPCB make
+  the panel.
+- **Placement viewer:** checked on 23 November 2026 (see the quote above). After a board
+  change, look again at pin 1 of U2, U3, U4 and K1, the cathode of D1, D2, D4, D5 and TVS1,
+  and J1 and J2. Wrong ones are fixed in `JLC_ROT_OFFSET` in
+  `hardware-v3/tools/jlc_export.py`, not in JLCPCB's viewer.
+
+### Assembled parts (LCSC), rev C
+
+22 BOM lines: 12 basic, 10 extended (a set-up fee each).
+
+| Ref | Part | LCSC | Stock 23 Nov |
+|---|---|---|---|
+| U2, U3 | TJA1021TK/20/C,118 (HVSON-8) | C2999369 | 5,440 |
+| U4 | LMR16006YDDCR | C290195 | 18,513 |
+| L1 | Sunlord SWPA4020S6R8MT, 6.8 µH | C83425 | 4,541 |
+| K1 | CPC1117NTR | C150424 | 2,036 (it was at 0 on 11 Nov) |
+| D1, D2 | ROHM RB160MM-60TR | C323858 | 47,843 |
+| D5 | B5819WS (SOD-323) | C22624 | 616,251 |
+| TVS1 | Vishay SMF26A-E3-08 | C1973422 | 34,844 |
+| J1, J2 | SM04B-GHS-TB, SM05B-GHS-TB | C189895, C189896 | as for rev A |
+| TH1 | Murata NCP15XH103F03RC, 10 kΩ NTC 0402 | C77131 | 299,384 |
+| D4 | 1N4148WS | C2128 | basic |
+| C6 | CL21A226MAQNNNE, 22 µF 25 V 0805 | C45783 | basic |
+| C7, C8 | CL05B104KO5NNNC, 100 nF 16 V 0402 | C1525 | basic |
+| R6 | 0402WGF1002TCE, 10k | C25744 | basic |
+| R2, R4 | 0402WGF1003TCE, 100k | C25741 | basic |
+| R3 | 0402WGF2002TCE, 20k | C25765 | basic |
+| R5 | 0402WGF3300TCE, 330 | C25104 | basic |
+| R1, C1–C5 | the parts of rev A | C21190, C13585, C14663, C1603, C1588 | basic |
+
+### Module and mounting
+
+- **Waveshare ESP32-S3-Zero** ([wiki](https://www.waveshare.com/wiki/ESP32-S3-Zero)), not the
+  RP2040-Zero. The **ESP32-S3-Zero-M** comes with both 1×9 headers soldered on; the plain one
+  needs two 1×9 male headers (2.54 mm) with the usual 2.5 mm plastic spacer.
+- Solder the module in from the top, pins down through the carrier, after JLCPCB's parts are
+  on. Two parts on the bottom sit about half a millimetre from a pin's solder pad (D1/TVS1 on
+  one side, R5 on the other): use a fine tip there.
+- Trim the pins under the board to about 2 mm. The connectors next to them are 4.25 mm tall.
