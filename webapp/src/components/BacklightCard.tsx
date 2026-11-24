@@ -1,4 +1,4 @@
-import { Box, Grid, Progress, Text } from '@chakra-ui/react';
+import { Box, Flex, Grid, Progress, Text } from '@chakra-ui/react';
 import { hex } from '../console/lin';
 import { useConsole } from '../useConsole';
 import { Panel } from './Panel';
@@ -18,9 +18,16 @@ function Meter({ label, value, detail }: { label: string; value: number | null; 
           {value == null ? '–' : `${value} %`}
         </Text>
       </Grid>
-      <Text textStyle="xs" color="fg.muted" mt="0.5" minH="4">
-        {value == null ? '' : t.backlight.byte0(hex(value), detail)}
-      </Text>
+      <Flex textStyle="xs" color="fg.muted" mt="0.5" minH="4" gap="2">
+        {value != null && (
+          <>
+            <Text fontFamily="mono" w="4ch" flexShrink="0">
+              0x{hex(value)}
+            </Text>
+            <Text minW="0">{detail}</Text>
+          </>
+        )}
+      </Flex>
     </Box>
   );
 }

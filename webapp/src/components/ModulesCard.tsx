@@ -304,9 +304,6 @@ function MapSettings({ m, none, disabled }: { m: ModuleInfo; none: string | null
   const names = m.settings.map(([k]) => [k, settingName(m.name, k)] as [string, string]);
   return (
     <>
-      <Text textStyle="xs" color="fg.muted">
-        {t.modules.mapHints[m.name] ?? m.help.get('*')?.desc ?? ''}
-      </Text>
       {/* Two columns on a wide card, filled top to bottom so the firmware's order reads down. */}
       <Grid
         templateColumns={{ base: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' }}
@@ -314,7 +311,6 @@ function MapSettings({ m, none, disabled }: { m: ModuleInfo; none: string | null
         autoFlow={{ base: 'row', md: 'column' }}
         columnGap="6"
         rowGap="2"
-        mt="3"
       >
         {m.settings.map(([k, v], i) => (
           <MapSelect
@@ -460,6 +456,46 @@ function AllDefaultsDialog({ open, onClose }: { open: boolean; onClose: () => vo
   );
 }
 
+/** Unsaved-changes note with Reset and Save, above the module list. */
+function SaveBar({ unsaved }: { unsaved: boolean }) {
+  const s = useConsole();
+  return (
+    <Flex
+      mb="4"
+      gap="2"
+      align="center"
+      wrap="wrap"
+      {...(unsaved
+        ? { p: '3', bg: 'orange.100', borderWidth: '1px', borderColor: 'orange.300', borderRadius: 'md' }
+        : { pb: '3', borderBottomWidth: '1px' })}
+    >
+      <Text
+        textStyle="xs"
+        color={unsaved ? 'orange.800' : 'fg.muted'}
+        fontWeight={unsaved ? 'medium' : undefined}
+        flex="1"
+        minW="200px"
+      >
+        {unsaved ? t.modules.footer : ''}
+      </Text>
+      <Button
+        size="sm"
+        variant="outline"
+        colorPalette="gray"
+        bg={unsaved ? 'white' : undefined}
+        disabled={!unsaved}
+        onClick={() => void s.send('revert')}
+        title={t.modules.revertHint}
+      >
+        <Undo2 /> {t.modules.revert}
+      </Button>
+      <Button size="sm" colorPalette={unsaved ? 'orange' : 'blue'} disabled={!unsaved} onClick={() => void s.send('save')}>
+        <Save /> {t.modules.saveSettings}
+      </Button>
+    </Flex>
+  );
+}
+
 export function ModulesCard() {
   const s = useConsole();
   const [confirmDefaults, setConfirmDefaults] = useState(false);
@@ -488,49 +524,12 @@ export function ModulesCard() {
               {t.modules.waitingForBoard}
             </Text>
           )}
+          <SaveBar unsaved={unsaved} />
           <Stack gap="3">
             {mods.map((m) => (
               <ModuleCard key={m.name} m={m} live={live} />
             ))}
           </Stack>
-          <Flex
-            mt="4"
-            gap="2"
-            align="center"
-            wrap="wrap"
-            {...(unsaved
-              ? { p: '3', bg: 'orange.100', borderWidth: '1px', borderColor: 'orange.300', borderRadius: 'md' }
-              : { pt: '3', borderTopWidth: '1px' })}
-          >
-            <Text
-              textStyle="xs"
-              color={unsaved ? 'orange.800' : 'fg.muted'}
-              fontWeight={unsaved ? 'medium' : undefined}
-              flex="1"
-              minW="200px"
-            >
-              {unsaved ? t.modules.footer : ''}
-            </Text>
-            <Button
-              size="sm"
-              variant="outline"
-              colorPalette="gray"
-              bg={unsaved ? 'white' : undefined}
-              disabled={!unsaved}
-              onClick={() => void s.send('revert')}
-              title={t.modules.revertHint}
-            >
-              <Undo2 /> {t.modules.revert}
-            </Button>
-            <Button
-              size="sm"
-              colorPalette={unsaved ? 'orange' : 'blue'}
-              disabled={!unsaved}
-              onClick={() => void s.send('save')}
-            >
-              <Save /> {t.modules.saveSettings}
-            </Button>
-          </Flex>
           <AllDefaultsDialog open={confirmDefaults} onClose={() => setConfirmDefaults(false)} />
         </>
       )}

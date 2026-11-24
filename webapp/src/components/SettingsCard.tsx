@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Box, Button, CloseButton, Dialog, Flex, NativeSelect, Portal, Text } from '@chakra-ui/react';
+import { Alert, Box, Button, CloseButton, Dialog, Flex, NativeSelect, Portal, Text } from '@chakra-ui/react';
 import { Save } from 'lucide-react';
 import { CPU_SPEEDS } from '../console/lin';
 import { useConsole } from '../useConsole';
+import { ModeSetting } from './ModeSetting';
 import { Panel } from './Panel';
 import { t } from '../i18n';
 
@@ -12,7 +13,10 @@ const LIN_WIRINGS = ['normal', 'swapped'];
 export function SettingsCard() {
   return (
     <Panel title={t.settings.title}>
-      <CpuSetting />
+      <ModeSetting />
+      <Box borderTopWidth="1px" mt="4" pt="4">
+        <CpuSetting />
+      </Box>
       <Box borderTopWidth="1px" mt="4" pt="4">
         <LinSetting />
       </Box>
@@ -190,9 +194,10 @@ function LinSetting() {
               </Dialog.Header>
               <Dialog.Body>
                 <Text>{t.lin.descriptions[lin] ?? ''}</Text>
-                <Text mt="3" color="fg.muted" textStyle="sm" fontStyle="italic">
-                  {t.lin.confirmNote}
-                </Text>
+                <Alert.Root status="warning" mt="3" size="sm">
+                  <Alert.Indicator />
+                  <Alert.Description>{t.lin.confirmNote}</Alert.Description>
+                </Alert.Root>
               </Dialog.Body>
               <Dialog.Footer>
                 <Dialog.ActionTrigger asChild>

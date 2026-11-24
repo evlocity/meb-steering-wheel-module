@@ -82,10 +82,9 @@ export const en = {
     descriptions: {
       normal:
         'The board reads the car on J1 and sends the rewritten backlight frame to the buttons on J2. This is how the harness is meant to be wired.',
-      swapped:
-        "The board reads the car on J2 and sends the rewritten backlight frame to the buttons on J1. Only for a harness with the LIN wires crossed: on a correctly wired harness the board's frame collides with the car's own, the car misses button polls and the buttons stay dark.",
+      swapped: 'Swaps the positions of the wires J1/J2, so J2 becomes car and J1 becomes wheel.',
     } as Record<string, string>,
-    confirmTitle: (lin: string) => (lin === 'swapped' ? 'Swap the LIN wires (car on J2)?' : 'Set the LIN wiring to normal (car on J1)?'),
+    confirmTitle: (lin: string) => (lin === 'swapped' ? 'Swap the LIN wires?' : 'Set the LIN wiring to normal (car on J1)?'),
     confirmNote: 'The board saves the LIN wiring to flash and restarts. Other unsaved changes are kept until power-off.',
     save: 'Save and restart',
     notSupported: "This firmware version can't swap the LIN wires. Update the firmware to get this option.",
@@ -129,11 +128,6 @@ export const en = {
     saveSettings: 'Save to flash',
     revert: 'Reset',
     revertHint: 'Undo unsaved module changes: back to the settings in flash',
-    // A module whose settings each pick one of the other settings (the firmware's help spec "*"),
-    // shown as a list of select boxes. The text is per module; other modules show the firmware's own.
-    mapHints: {
-      buttons: 'Remap buttons to different ones. Works in normal mode.',
-    } as Record<string, string>,
     mapSelectLabel: (name: string) => `Sent instead of ${name}`,
     // How a module's settings are named in its list. A name that isn't listed is shown as the
     // firmware has it, with dashes as spaces (so a button added to the firmware needs no entry).
@@ -165,8 +159,7 @@ export const en = {
   backlight: {
     title: 'Backlight (frame 0x0D)',
     fromCar: 'Received from car',
-    wheelReceives: 'Wheel receives',
-    byte0: (hex: string, detail: string) => `byte 0 = 0x${hex} · ${detail}`,
+    wheelReceives: 'Sent to wheel',
     rewritten: '(rewritten)',
     simulated: 'simulated car (backlight carmode)',
     moduleInactive: 'The backlight module is inactive, so frame 0x0D passes unchanged.',

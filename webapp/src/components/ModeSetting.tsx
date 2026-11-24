@@ -8,16 +8,15 @@ import {
   CloseButton,
   Dialog,
   Flex,
-  Heading,
   List,
   Portal,
   SimpleGrid,
+  Spacer,
   Text,
 } from '@chakra-ui/react';
 import { OctagonAlert } from 'lucide-react';
 import { MODES, type Mode } from '../console/lin';
 import { ago, useConsole } from '../useConsole';
-import { Panel } from './Panel';
 import { t } from '../i18n';
 import { Rich } from '../i18n/Rich';
 
@@ -127,13 +126,13 @@ function CarsimDangerContent({ close }: { close: () => void }) {
   );
 }
 
-export function ModeCard() {
+/** The operation mode section of the Adapter settings card. */
+export function ModeSetting() {
   const s = useConsole();
   // Not cleared on close, so the text doesn't change while the dialog fades out.
   const [confirm, setConfirm] = useState<Mode | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [danger, setDanger] = useState(false);
-  const current = MODES.find((m) => m.id === s.mode);
   const canSwitch = !!s.link && !!s.mode && !s.restarting;
   const toMode = s.restarting && 'mode' in s.restarting ? s.restarting.mode : null;
 
@@ -149,20 +148,17 @@ export function ModeCard() {
   const stopped = s.carsimState?.startsWith('stopped');
   const target = MODES.find((m) => m.id === confirm);
   return (
-    <Panel
-      title={t.modeCard.title}
-      right={
-        s.mode === 'carsim' && s.carsimState ? (
+    <>
+      <Flex align="center" gap="2" wrap="wrap">
+        <Text fontWeight="semibold">{t.modeCard.title}</Text>
+        <Spacer />
+        {s.mode === 'carsim' && s.carsimState && (
           <Badge colorPalette={stopped ? 'red' : 'orange'} variant="subtle">
             {t.modeCard.carsimState(s.carsimState)}
           </Badge>
-        ) : null
-      }
-    >
-      <Heading size="2xl" lineHeight="short">
-        {toMode ? t.modeCard.switching(t.modes[toMode].title) : (current?.title ?? '–')}
-      </Heading>
-      <SimpleGrid columns={{ base: 1, sm: 3 }} gap="2" mt="4">
+        )}
+      </Flex>
+      <SimpleGrid columns={{ base: 1, sm: 3 }} gap="2" mt="3">
         {MODES.map((m) => {
           const active = m.id === s.mode;
           return (
@@ -173,6 +169,9 @@ export function ModeCard() {
               fontWeight="semibold"
               aria-pressed={active}
               disabled={!canSwitch}
+              loading={m.id === toMode}
+              loadingText={m.title}
+              title={m.id === toMode ? t.modeCard.switching(m.title) : undefined}
               onClick={() => pick(m.id)}
             >
               {m.title}
@@ -198,9 +197,10 @@ export function ModeCard() {
               </Dialog.Header>
               <Dialog.Body>
                 <Text>{target?.description}</Text>
-                <Text mt="3" color="fg.muted" textStyle="sm" fontStyle="italic">
-                  {t.modeCard.confirmNote}
-                </Text>
+                <Alert.Root status="warning" mt="3" size="sm">
+                  <Alert.Indicator />
+                  <Alert.Description>{t.modeCard.confirmNote}</Alert.Description>
+                </Alert.Root>
               </Dialog.Body>
               <Dialog.Footer>
                 <Dialog.ActionTrigger asChild>
@@ -224,6 +224,6 @@ export function ModeCard() {
         </Portal>
       </Dialog.Root>
       <CarsimDangerDialog open={danger} onClose={() => setDanger(false)} />
-    </Panel>
+    </>
   );
 }
