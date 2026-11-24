@@ -11,7 +11,7 @@ current design; this file explains how it got there. Ordering and parts sourcing
 
 The design was checked against all 13 pages of the [vwidtalk thread](https://www.vwidtalk.com/threads/i-have-real-steering-wheel-buttons.18466/)
 (pages 12–13 were new since the README was first written), all 4,750 frames in
-[`capture2.txt`](../capture2.txt), the netlist, the PCB pad-to-net map, the BOM, the
+[`2026-03-19-waldo22-capture2.txt`](../captures/2026-03-19-waldo22-capture2.txt), the netlist, the PCB pad-to-net map, the BOM, the
 firmware, TI's TPS7B8150-Q1 datasheet, Waveshare's RP2040-Zero drawing and FAQ, and the two
 MQB adapter projects the thread cites (adamforbes92, v-ivanyshyn).
 
@@ -65,7 +65,7 @@ every car `0x0D` it takes byte 0 (clamped to `0x00`–`0x64`, i.e. 0–100 %) an
 the buttons in the next `0x0D` (one schedule period of lag).
 
 - The car does vary byte 0: waldo22's p8 snippets show `0x00`, `0x0B` and `0x64`.
-  `capture2.txt` just never caught a change (`0x64` throughout).
+  `2026-03-19-waldo22-capture2.txt` just never caught a change (`0x64` throughout).
 - The MQB buttons dim on it: Thijs Hof calls byte 0 "brightness between 0x00 and 0x64"
   (p11), Valor found the LEDs on PWM pins (p4), and a GLI owner (p10) says the same 3G0 set
   follows the instrument-brightness setting.
@@ -280,7 +280,7 @@ So the firmware got a **bench-master mode** (README §4) instead of buying a tes
   board in `bridge` mode (J2 → J1 cable: GND 2→4, LIN 3→3, KL30 4→2). Tests the full bridge
   and rewrite on the bench. Needs a second RP2040-Zero (about €5).
 - Schedule: one frame every 20 ms: `0x0D`, then header-only polls for `0x0E` and `0x0F`
-  (the button frames the car polls most often in `capture2.txt`). Byte 0 steps
+  (the button frames the car polls most often in `2026-03-19-waldo22-capture2.txt`). Byte 0 steps
   `0x64` → `0x32` → `0x0B` → `0x00` every 3 s. The bypass stays closed, so the car-side
   logger prints every frame, button replies included.
 - Implementation: core 0 writes the bytes to UART1 (GP8, internal) and core 1 copies GP8 to
@@ -349,7 +349,7 @@ terminal (README §4 "Console app"):
   HTTPS or from `localhost`. Only one program can have the module's serial port open.
 - Shows the mode (with buttons to switch it; bench modes ask for confirmation), the
   backlight byte the car sends and what the wheel side gets, the last button pressed (names
-  from `capture2.txt`), frame rates, checksum errors and missing responses per frame ID,
+  from `2026-03-19-waldo22-capture2.txt`), frame rates, checksum errors and missing responses per frame ID,
   and the log with a filter and pause. **Export log** saves every line as text, or one row
   per frame as CSV. After a mode change or update it waits for the board and reconnects
   (**Reconnect** if the browser doesn't). **Demo** simulates a board.
@@ -798,7 +798,7 @@ wheel gave none.
   and other bytes don't change, and every `0x0F` frame has a valid CRC by the secret
   table. Plus a swap, a chain, a frame that stops arriving (also across a timer wrap) and
   the console errors: 261,385 checks, none failed.
-- The CRC shortcut against `capture2.txt`: it holds for every pair of `0x0F` payloads with
+- The CRC shortcut against `2026-03-19-waldo22-capture2.txt`: it holds for every pair of `0x0F` payloads with
   the same counter.
 - The firmware builds without warnings, also with `-Wall -Wextra`. The console app builds,
   and in the demo a remap within a frame, across the frames and to Travel Assist showed up
@@ -1181,7 +1181,7 @@ To find out whether the car does something with key codes no button sends, the c
 
 - A key code is one byte, so `0x0E` has 256 codes, 14 of them known. The `0x0F` cruise codes
   look like bits on `0x80` (`81 82 84 88 B0`), so only a few are left to try there.
-- Long presses: none of the captures has one. In `capture2.txt` every press lasts 5–8
+- Long presses: none of the captures has one. In `2026-03-19-waldo22-capture2.txt` every press lasts 5–8
   frames, byte 3 is `01` throughout and no other byte changes. So it is unknown whether the
   wheel marks a long press itself or the car times how long the code repeats. The probe
   only replaces the code and passes the wheel's other bytes, so holding View works either
@@ -1235,6 +1235,34 @@ View sends the code, Up steps to the next unknown code, Down to the previous one
 **Still open**
 
 - Not yet run in the car.
+
+## 33. Long presses: the buttons mark them (24 Nov)
+
+Until now no capture had a long press, so it was open whether the wheel marks one or the
+car times how long a code repeats (§31). An MQB button set on the bench, the board in
+`mode carsim`, everything logged over USB for 180 s while holding keys for 3–6 s
+([`captures/2026-11-24-evlocity-long-press-bench-test.log.txt`](../captures/2026-11-24-evlocity-long-press-bench-test.log.txt)).
+
+- `0x0E` byte 3 is a press stage: `01` on press, `04` after ~0.8–1.0 s, `05` after ~2.0 s,
+  `06` after ~3.0–3.2 s, then it stays `06`; `00` on release. The same steps on all three
+  holds (View 3 s, OK 5 s, Vol+ 5.7 s). Taps (0.4 s) never left `01`.
+- Byte 0 bit 4, until now "flips about once a second, meaning unknown", flips on every
+  change of the code or the stage (19 of 19), then 5 more times once a second, then stops.
+  It looks like a toggle that repeats the last change for about 5 s.
+- `0x0F` has no stages: during a 5.3 s hold of Cruise +, byte 2 stays `82` and byte 3 `2A`.
+- This set answers `0x0E` with bytes 5–7 `FF 30 0C` (the ID capture: `00 00 00`, the bench
+  trace: `00 30 0C`).
+
+For the adapter:
+
+- Remaps between wheel keys and probe mode replace only byte 1, so the stages reach the car.
+  Remaps across the frames lose them (a cruise key sent as a wheel key has byte 3 `01`).
+- Short-/long-press remaps (feature ideas §2) can read the stage from byte 3 for wheel keys.
+
+**Still open**
+
+- Whether the ID.3 does anything with `04`–`06`, and whether the ID's own buttons send the
+  same stages. Probe mode with a long hold of View tests the first.
 
 ---
 

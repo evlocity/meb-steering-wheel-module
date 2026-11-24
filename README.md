@@ -15,7 +15,7 @@ closed, the adapter only listens and logs over USB) for the first bring-up in th
 and a **carsim** operation mode in which the board plays the car, so the buttons can be
 tested on the bench without a LIN tester.
 
-Source: [vwidtalk.com thread "I have real steering wheel buttons"](https://www.vwidtalk.com/threads/i-have-real-steering-wheel-buttons.18466/), pages 1–13, plus waldo22's raw capture [`capture2.txt`](capture2.txt) (p10).
+Source: [vwidtalk.com thread "I have real steering wheel buttons"](https://www.vwidtalk.com/threads/i-have-real-steering-wheel-buttons.18466/), pages 1–13, plus waldo22's raw capture [`2026-03-19-waldo22-capture2.txt`](captures/2026-03-19-waldo22-capture2.txt) (p10).
 
 More documentation:
 
@@ -39,7 +39,7 @@ More documentation:
 | Button MCU: NXP S912ZVL64F0MLF (S12Z, built-in LIN phy), flash/EEPROM secured. LEDs on PT0/PT1 (PWM). Firmware not dumpable so far. | Valor p4, p10 |
 | 6-pin main connector T6ah (ID.4): `GND, KL30a, LIN, CAN-H, CAN-L, SIG`. Atlas T6aq has CAN pins unconnected. | Vol-4er p5 |
 | **LIN master is the gateway J533 (ICAS1)**, LIN2 T40a/33, 1 kΩ master pull-up. J527 / clock spring is a straight pass-through (0.5 Ω T12n/2 ↔ T17y/6). | Vol-4er p11, waldo22 p11 |
-| J453 NAD = `0x0A`, J1158 (hands-on detection) NAD = `0x30` on the same bus. In `capture2.txt`, NAD `0x30` identifies itself as `HOD1ZONE`. | Vol-4er p11 |
+| J453 NAD = `0x0A`, J1158 (hands-on detection) NAD = `0x30` on the same bus. In `2026-03-19-waldo22-capture2.txt`, NAD `0x30` identifies itself as `HOD1ZONE`. | Vol-4er p11 |
 | J1158 gets LIN and KL30 from J453's 3-pin `GND, LIN, KL30` connector (T3br on ID.4), so it sits behind the button module. | Vol-4er p5 |
 | Frame `0x0D` = light/keep-alive (master → buttons). Buttons `0x0E` (PID `0x8E`) and `0x0F` (PID `0xCF`) = button presses (buttons → master). `0x11` = J1158 hands-on sensor. `0x3A` heated wheel. `0x3C` shuts the bus down. Full list under "Frame reference" below. | waldo22 p8/p10, Valor p7, JohnnyForElectric p7 |
 | Both MQB adapter projects run the wheel LIN at **19200 baud** and send `0x0D` as 4 bytes. | adamforbes92 / v-ivanyshyn code (p7, p10) |
@@ -60,7 +60,7 @@ buttons dim with it. Not proven yet: that the brightness *setting* in the car is
 drives byte 0. The touch wheel also has CAN and could get its brightness from there
 instead. Bring-up step 3 settles it.
 
-### What `capture2.txt` shows
+### What `2026-03-19-waldo22-capture2.txt` shows
 
 4,750 frames from waldo22's car with 3G0 buttons, every button pressed in order:
 
@@ -78,7 +78,7 @@ Checksums in the captures are LIN 2.x **enhanced** (PID included), e.g.
 
 ### Frame reference
 
-From `capture2.txt` plus two PEAK PLIN traces by JohnnyForElectric (p7), saved in
+From `2026-03-19-waldo22-capture2.txt` plus two PEAK PLIN traces by JohnnyForElectric (p7), saved in
 [`captures/`](captures/README.md). One is the steering wheel LIN on a bench, with the
 buttons wired straight to J533 and no J1158, and has timestamps. The other is the LIN
 with the light switch (a different bus, where the same IDs mean other things).
@@ -90,20 +90,38 @@ diagnostics take extra slots.
 | ID | Sender | Bytes | Every | Content |
 |---|---|---|---|---|
 | `0x0D` | J533 | 4 | 120 ms | Backlight, see above. Bench: `7F 1E 7F 3F`. |
-| `0x0E` | Buttons | 8 | 30 ms | Wheel keys. Byte 0 = `0x80` + counter (low nibble); bit 4 flips about once a second, meaning unknown. Byte 1 = key code, byte 3 = `01` while a key is held, byte 4 = `A0` (bench `90`). |
+| `0x0E` | Buttons | 8 | 30 ms | Wheel keys. Byte 0 = `0x80` + counter (low nibble); bit 4 flips at every change of the key or of byte 3, then 5 more times once a second (see "Long presses" below). Byte 1 = key code, byte 3 = press stage (`01` pressed, `04`/`05`/`06` held about 1/2/3 s, `00` none), byte 4 = `A0` (bench `90`). |
 | `0x0F` | Buttons | 8 | 30 ms | Cruise keys. Byte 0 = E2E CRC, byte 1 = `0x40` + counter (bench `0x10` + counter), byte 2 = key code (`0x80` = none), byte 3 = `2A`, bit 6 set while TA is pressed. |
 | `0x11` | J1158 | 8 | 60 ms | Hands-on sensor. Byte 0 = E2E CRC, byte 1 = counter, then sensor values (`22 2B 32 …`). No response on the bench, so J1158 sends it, not the buttons. |
 | `0x13` | Buttons | 2 | 120 ms | Status, meaning unknown: `A5 FE`/`A4 FE` in the car, `FF FE`/`FE FE` on the bench. |
 | `0x3A` | ? | 2 | 120 ms | Heated wheel. Byte 0 looks like the wheel temperature (`56`–`5A`; `FE` = none on the bench), byte 1 = `F8` (bench `F6`). The captures don't show which node sends it. |
 | `0x3C`/`0x3D` | J533 / J1158 | 8 | on demand | UDS over LIN to NAD `0x30`: ReadDataByIdentifier `F18C` (serial number), `F17C` (VW production code), `F197` (system name `IEEHOD1ZONE`), answered in multi-frame replies. `3C 00 FF …` = go to sleep. |
 
-Key codes, from the order waldo22 pressed them in `capture2.txt`:
+Key codes, from the order waldo22 pressed them in `2026-03-19-waldo22-capture2.txt`:
 
 * `0x0E` byte 1: Menu right `02`, Menu left `03`, Up `04`, Down `05`, OK `07`, Vol+ `10`,
   Vol− `11`, Next `15`, Previous `16`, Voice `19`, View `23`, Heat `25`.
 * `0x0F` byte 2: SET `81`, Cruise + `82`, Cruise − `84`, RES `88`, Distance `B0`.
 * **Travel Assist** sets `0x0E` code `74` and `0x0F` byte 3 bit 6 in the same press. The
   0/1 button shows nothing on LIN (it's the SIG wire), so `74` is TA.
+
+**Long presses** (an MQB button set on the bench,
+[`captures/2026-11-24-evlocity-long-press-bench-test.log.txt`](captures/2026-11-24-evlocity-long-press-bench-test.log.txt)): the
+buttons mark a held wheel key themselves, in `0x0E` byte 3. The code in byte 1 stays the
+same the whole time.
+
+| Held | `0x0E` byte 3 |
+|---|---|
+| pressed | `01` |
+| ~0.8–1.0 s | `04` |
+| ~2.0 s | `05` |
+| ~3.0–3.2 s | `06`, and stays `06` |
+| released | `00` (code `00`) |
+
+Byte 0 bit 4 flips at each of these changes (19 of 19), then 5 more times once a second,
+and then stays put: a toggle that repeats the last change for about 5 s. The cruise keys
+have no stages: during a 5 s hold of Cruise +, `0x0F` byte 2 stays `82` and byte 3 stays
+`2A`. Whether the ID.3 reacts to `04`–`06` is not known yet.
 
 **E2E protection in `0x0F` and `0x11`:** byte 0 is a CRC-8 (AUTOSAR, polynomial `0x2F`,
 init and final XOR `0xFF`) over bytes 1–7 followed by one secret byte, picked from a
@@ -112,12 +130,12 @@ init and final XOR `0xFF`) over bytes 1–7 followed by one secret byte, picked 
 * `0x0F`: `6A 38 B4 27 22 EF E1 BB F8 80 84 49 C7 9E 1E 2B`
 * `0x11`: `DA 6B 0E B2 78 BD 5A 81 7B D6 41 39 76 B6 D7 35`
 
-The `0x0F` table fits all 75 different payloads in `capture2.txt` (key presses included)
-and the bench trace from another car; the `0x11` table fits all 54 in `capture2.txt`.
+The `0x0F` table fits all 75 different payloads in `2026-03-19-waldo22-capture2.txt` (key presses included)
+and the bench trace from another car; the `0x11` table fits all 54 in `2026-03-19-waldo22-capture2.txt`.
 `0x0E` has no CRC, only the counter. The adapter doesn't need the tables: the backlight
 module only rewrites `0x0D`, and the buttons module changes `0x0F` without them. A CRC is
 linear, so the change in bytes 1–7 gives the change in byte 0 whatever the secret byte is
-(checked on every pair of `0x0F` payloads in `capture2.txt` that share a counter value).
+(checked on every pair of `0x0F` payloads in `2026-03-19-waldo22-capture2.txt` that share a counter value).
 Making up key frames from nothing would need the table.
 
 ### Why the LIN wire must be cut
@@ -635,7 +653,7 @@ measurement ([post #157](https://www.vwidtalk.com/posts/343586/)).
 > ⚠️ J1158 (hands-on detection, needed for Travel Assist) is not on the 6-pin harness.
 > It plugs into J453's 3-pin `GND, LIN, KL30` connector (T3br on ID.4), which takes
 > its LIN from the button module, so it always ends up on the *wheel* side of the
-> adapter. `capture2.txt` shows it on this bus as NAD `0x30` (`HOD1ZONE`). Its traffic
+> adapter. `2026-03-19-waldo22-capture2.txt` shows it on this bus as NAD `0x30` (`HOD1ZONE`). Its traffic
 > (diagnostics, probably also `0x11`) goes through the bridge, and it also receives the
 > rewritten `0x0D`. The bridge is transparent, so it should still work; bring-up step 4
 > checks it. Only if it doesn't: cut J1158's own lead and splice its LIN wire onto the
@@ -808,14 +826,17 @@ buttons defaults       back to previous = up and next = down, nothing else remap
 | `previous` | `0x0E` | `16` | | `travel-assist` | both | `74` + bit |
 | `voice` | `0x0E` | `19` | | | | |
 
-`radar` (code `0C`, from build 10) is not in `capture2.txt`: it was found on another button
+`radar` (code `0C`, from build 10) is not in `2026-03-19-waldo22-capture2.txt`: it was found on another button
 set.
 
 * Any button can be sent as any other, also across the two frames and to or from Travel
   Assist. A remap is not followed further (`view ok` plus `ok up` makes View an OK), so two
   buttons can be swapped.
 * Only the key code changes (and for Travel Assist its bit, with the `0x0F` CRC adjusted).
-  The counters and all other bytes stay the wheel's own.
+  The counters and all other bytes stay the wheel's own, so a wheel key remapped to another
+  wheel key keeps its long-press stages (byte 3). Across the frames they are lost: a wheel
+  key sent as a cruise key has none (`0x0F` has no stages), and a cruise key sent as a wheel
+  key always has byte 3 `01`.
 * In `normal` the module takes a frame only while a remap involves it, and the adapter then
   answers the car for the wheel, one poll (30 ms) late: see §2.5. A remap across the frames
   shows up to 20 ms later still. In `carsim` the board is the car, so its log shows the
@@ -832,9 +853,9 @@ once from the console, then work from the wheel in the car (`mode normal`):
   don't reach the car while probe mode is on. Each press steps once, and the board prints
   the new code (`probe: on (press view to send frame 0x0E with code 06, press up/down to cycle codes)`).
 
-The captures have no long press (every press is 5–8 frames with byte 3 `01`), so it is
-unknown whether the wheel marks one itself. Probe mode replaces only the code, so a long
-press of View tests a long press of the code either way.
+The buttons mark a long press in `0x0E` byte 3 (`01`, then `04`/`05`/`06`, see "Long
+presses" above). Probe mode replaces only the code and passes byte 3, so holding View sends
+those stages with the probe code. In the cruise frame (`setframe cruise`) there are no stages.
 
 ```
 probe on                     probe mode on, from the last code (0x0E 01 after a restart)
@@ -997,7 +1018,7 @@ shows the board's firmware version and, from build 8, its hardware type. The pag
   button the car gets instead. Empty means no remap; a remapped row is highlighted. A pick
   applies at once, like every module setting;
 * the backlight byte received from the car (or simulated in carsim) and what the wheel receives;
-* the last button pressed, named from `capture2.txt`. A remapped press shows both, as
+* the last button pressed, named from `2026-03-19-waldo22-capture2.txt`. A remapped press shows both, as
   `View → OK`: the button on the wheel, then what the car got;
 * frame rates, checksum errors (including the E2E CRC of `0x0F` and `0x11`, see
   "Frame reference" in §1) and missing responses per frame ID;
@@ -1084,7 +1105,7 @@ All bench steps: 12 V supply, USB through the isolator (see §3), wiring as in �
    show the board's own hardware type (`hardware: A` on rev A, `hardware: B` on rev B). The buttons
    should fade up and down every 4 s as byte 0 changes (`carmode breathing`), and hold a
    level with `backlight carmode fixed` and `backlight carfixed 40`. Press every button and check
-   that the `C 8E` / `C CF` lines change (`capture2.txt` lists the codes). This tests
+   that the `C 8E` / `C CF` lines change (`2026-03-19-waldo22-capture2.txt` lists the codes). This tests
    the wheel side, U3's master pull-up and the MQB payload. Then set a remap
    (`buttons view ok`) and press View: the line reads `C 8E … 07 …   <- W … 23 …`, and
    the console app shows `View → OK`.
@@ -1124,7 +1145,7 @@ All bench steps: 12 V supply, USB through the isolator (see §3), wiring as in �
   shows byte 0 never moves with the setting, the brightness comes over CAN and the
   adapter would need a CAN listener to follow it.
 * The ID's byte 2 bit 7 (`0x64` vs `0xE4`) is most likely "wheel heating on" (see
-  `capture2.txt` above). The firmware always sends `0xFF`, so the bit is always set.
+  `2026-03-19-waldo22-capture2.txt` above). The firmware always sends `0xFF`, so the bit is always set.
   Check on the bench whether it changes anything on the MQB buttons (a heat
   indicator, say). If it does, pass the car's bit through.
 * Bytes 1–3 of the MQB frame (`F9 FF 3F`) seem to be ignored: on the bench,
@@ -1132,7 +1153,7 @@ All bench steps: 12 V supply, USB through the isolator (see §3), wiring as in �
   lit). That rules out single-bit flags, not values: build 13's `carwalk byte1`–`byte3`
   sweeps each byte through all 256 values.
 * Vol-4er (p10) suspects the car might configure the buttons over LIN diagnostics to
-  keep the lights off. `capture2.txt` has no traffic to J453 at all, but it doesn't
+  keep the lights off. `2026-03-19-waldo22-capture2.txt` has no traffic to J453 at all, but it doesn't
   include a wake-up, so check that in bring-up step 3.
 * If the car's next break arrives while the injected `0x0D` response is still going
   out, the wheel sees a slightly shortened break. It is still valid (slaves accept

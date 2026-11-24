@@ -14,13 +14,13 @@ Nothing is decoded.
 
 What we can do better with data the console already receives (no firmware change):
 
-* `0x3A` byte 0 = wheel temperature: `0x56`–`0x5A` in the car (`capture2.txt`, e.g.
+* `0x3A` byte 0 = wheel temperature: `0x56`–`0x5A` in the car (`2026-03-19-waldo22-capture2.txt`, e.g.
   `BA 56 F8`), `FE` = none on the bench. Byte 1 = `F8` (bench `F6`). The scale is unknown,
   so show the raw value and its trend, not °C, until a reading against a thermometer gives
   the scale.
 * `0x0D` byte 2 bit 7 is most likely "wheel heating on": it clears 5 frames after the
-  third heat press in `capture2.txt`, and `0x3A` byte 0 starts falling soon after
-  (README §1, "What `capture2.txt` shows").
+  third heat press in `2026-03-19-waldo22-capture2.txt`, and `0x3A` byte 0 starts falling soon after
+  (README §1, "What `2026-03-19-waldo22-capture2.txt` shows").
 * Show a small "Heated wheel" tile in the webapp: heating on/off and the temperature byte.
   The demo board already sends `0x3A` `56 F8` (`webapp/src/console/demo.ts`); give it a
   heating bit and a slowly changing temperature too.
@@ -31,10 +31,10 @@ One wheel button gets two actions: one for a tap, one for a hold. They read a "p
 stage" from `0x0E` byte 3 and compare it with a threshold (`pressStageMatches()`,
 `FLAG_PRESS_SHORT` / `FLAG_PRESS_LONG` in `src/LIN.cpp`).
 
-In `capture2.txt` byte 3 is only ever `01` while a key is held, but all presses there are
-short (about 20 frames of 30 ms). Before relying on byte 3: capture a button held for
-several seconds. If byte 3 never changes, time the hold in the buttons module instead (it
-sees every `0x0E`).
+Byte 3 does change on a hold, so the stage can come from the buttons themselves: `01` on
+press, `04` after about 1 s, `05` after 2 s, `06` after 3 s (an MQB set on the bench,
+[README §1 "Long presses"](../README.md)). Cruise keys (`0x0F`) have no stages, so a hold
+action on those would have to be timed in the buttons module.
 
 The hard part is the tap: the car must not get the tap code until the button is released
 before the hold time, so a remapped tap reaches the car late and as a short synthetic press.

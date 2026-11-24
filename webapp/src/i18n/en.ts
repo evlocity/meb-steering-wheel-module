@@ -171,7 +171,7 @@ export const en = {
     title: 'Button presses',
     travelAssist: 'Travel Assist', // frame 0x0F byte 3, bit 0x40
     pressOne: 'Press a button on the wheel.',
-    // Codes from waldo22's capture2.txt (frame 0x0E byte 1, frame 0x0F byte 2).
+    // Codes from waldo22's 2026-03-19-waldo22-capture2.txt (frame 0x0E byte 1, frame 0x0F byte 2).
     keys0E: {
       0x02: 'Menu right',
       0x03: 'Menu left',
