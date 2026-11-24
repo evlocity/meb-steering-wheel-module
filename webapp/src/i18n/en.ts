@@ -90,6 +90,16 @@ export const en = {
     notSupported: "This firmware version can't swap the LIN wires. Update the firmware to get this option.",
   },
 
+  restart: {
+    title: 'Restart board',
+    hint: 'Loads settings from flash.',
+    button: 'Restart',
+    confirmTitle: 'Restart the board?',
+    confirmText: 'Restarts the board, any unsaved changes will be lost. Loads settings from flash.',
+    unsavedNote: 'There are unsaved changes. They are lost on restart; use Save to flash first to keep them.',
+    carsimNote: 'Car sim ends: the board starts in its saved operation mode.',
+  },
+
   carsimDanger: {
     title: 'Danger: do not use car sim when already installed in the car',
     lead: 'Car sim is not allowed while the board is installed in the car, and must not be left on when the board goes into the car.',
@@ -324,11 +334,11 @@ export const en = {
   toasts: {
     saved: 'Settings saved to flash.',
     reverted: 'Unsaved changes discarded.',
-    saveFailed: 'The board could not save the settings to flash.',
+    saveFailed: 'The board could not save settings to flash.',
     allDefaults: 'Default settings restored and saved for all modules.',
     moduleDefaults: (module: string) => `${module}: settings back to the defaults. Save to keep them.`,
     moduleActive: (module: string, active: boolean) => `${module} is now ${active ? 'active' : 'inactive'}.`,
-    boardSays: (text: string) => `The board says: ${text}`,
+    boardSays: (text: string) => `${text}`,
     exported: (file: string) => `Log exported as ${file}.`,
     copied: (n: number) => `${n} log lines copied to the clipboard.`,
     copyFailed: 'Could not copy the log to the clipboard.',

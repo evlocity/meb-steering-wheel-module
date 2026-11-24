@@ -133,7 +133,7 @@ function readFlag(key: string) {
   }
 }
 
-export type Restart = { mode: Mode } | { cpu: number } | { lin: string } | { defaults: true };
+export type Restart = { mode: Mode } | { cpu: number } | { lin: string } | { defaults: true } | { reset: true };
 
 class ConsoleStore {
   link: Link | null = null;
@@ -465,6 +465,9 @@ class ConsoleStore {
       if (this.pending?.kind === 'defaults') this.pending = null;
       if (m[1]) this.toast('success', t.toasts.allDefaults);
       this.restarting = { defaults: true };
+      this.setNotice({ status: 'info', text: t.notices.restarting });
+    } else if (/^restart: .*restarting/.test(line)) {
+      this.restarting = { reset: true };
       this.setNotice({ status: 'info', text: t.notices.restarting });
     } else if ((m = line.match(/^cpu: (?:already )?(\d+) MHz$/))) {
       this.cpu = Number(m[1]);

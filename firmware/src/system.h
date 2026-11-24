@@ -35,3 +35,6 @@ void system_switch_lin(bool swap);
 
 // Every module back to its defaults, saved (the stored mode and speed stay), then a restart.
 void system_save_defaults(void);
+
+// Restarts like a power-up: unsaved changes and car sim are dropped, flash is not written.
+void system_restart(void);

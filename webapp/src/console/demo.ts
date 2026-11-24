@@ -556,6 +556,13 @@ class DemoBoard {
           this.savedRemap = { on: true, sent: { ...REMAP_DEFAULTS } };
           this.unsaved = false;
         });
+      } else if (w[0] === 'restart' && w.length === 1) {
+        this.restart('restart: from saved settings, restarting', () => {
+          this.live = { ...this.saved };
+          this.remap = copyRemap(this.savedRemap);
+          this.mode = this.savedMode;
+          this.unsaved = false;
+        });
       } else if (w[0] === 'mode' && w.length === 2) {
         if (!['normal', 'passive', 'carsim'].includes(w[1])) this.out('error: mode is normal, passive or carsim');
         else if (w[1] === this.mode) this.out(`mode: already ${w[1]}`);

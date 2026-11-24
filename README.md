@@ -906,6 +906,7 @@ Commands, in the same USB terminal:
 | `save` | Keep the current settings, operation mode (not carsim) and processor speed in flash. No restart. The only command that writes flash. |
 | `revert` | Undo unsaved module changes: every module back to the settings in flash. The operation mode and speed stay as they are for this run. |
 | `defaults` | Every module back to its defaults, saved to flash (the stored mode and speed stay), then a restart (`defaults: saved, restarting`). |
+| `restart` | Restarts the board like a power-up (`restart: from saved settings, restarting`): unsaved changes are dropped, carsim ends and the board starts in its saved mode. Nothing is written to flash. From build 23. |
 
 Module changes apply immediately, so values like `backlight min` can be tried out live, and
 only stick after `save`. The same goes for a mode or speed change: `status` shows
@@ -1005,7 +1006,8 @@ shows the board's firmware version and, from build 8, its hardware type. The pag
   build 3 it is greyed out with a note to update. **Swap connectors** below it works the same
   way: Normal (car on J1) or Swapped (car on J2), saved on its own with a restart, and it
   always asks first. It is always shown, but greyed out on hardware B (which can't swap)
-  and on firmware before build 15;
+  and on firmware before build 15. **Restart board** sends `restart` after asking (the
+  dialog warns when unsaved changes or carsim would be lost);
 * every module as its own card with an **Active**/**Inactive** switch (green when on,
   red when off) and a reload button, and
   its settings, with controls built from the

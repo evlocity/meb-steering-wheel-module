@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Alert, Box, Button, CloseButton, Dialog, Flex, NativeSelect, Portal, Text } from '@chakra-ui/react';
-import { Save } from 'lucide-react';
+import { RotateCcw, Save } from 'lucide-react';
 import { CPU_SPEEDS } from '../console/lin';
 import { useConsole } from '../useConsole';
 import { ModeSetting } from './ModeSetting';
@@ -9,7 +9,6 @@ import { t } from '../i18n';
 
 const DEFAULT_CPU = 48; // what the firmware runs at without a saved speed
 const LIN_WIRINGS = ['normal', 'swapped'];
-
 export function SettingsCard() {
   return (
     <Panel title={t.settings.title}>
@@ -19,6 +18,9 @@ export function SettingsCard() {
       </Box>
       <Box borderTopWidth="1px" mt="4" pt="4">
         <LinSetting />
+      </Box>
+      <Box borderTopWidth="1px" mt="4" pt="4">
+        <RestartSetting />
       </Box>
     </Panel>
   );
@@ -211,6 +213,85 @@ function LinSetting() {
                   }}
                 >
                   {t.lin.save}
+                </Button>
+              </Dialog.Footer>
+              <Dialog.CloseTrigger asChild>
+                <CloseButton size="sm" />
+              </Dialog.CloseTrigger>
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Portal>
+      </Dialog.Root>
+    </>
+  );
+}
+
+function RestartSetting() {
+  const s = useConsole();
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const canRestart = !!s.link && !!s.mode && !s.restarting;
+  const resetting = !!s.restarting && 'reset' in s.restarting;
+
+  return (
+    <>
+      <Flex align="center" gap="3" wrap="wrap">
+        <Box flex="1" minW="48">
+          <Text fontWeight="semibold">{t.restart.title}</Text>
+          <Text color="gray.500" textStyle="xs" mt="0.5">
+            {t.restart.hint}
+          </Text>
+        </Box>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={!canRestart}
+          loading={resetting}
+          loadingText={t.settings.restarting}
+          onClick={() => setConfirmOpen(true)}
+        >
+          <RotateCcw /> {t.restart.button}
+        </Button>
+      </Flex>
+
+      <Dialog.Root
+        role="alertdialog"
+        open={confirmOpen}
+        onOpenChange={(e) => setConfirmOpen(e.open)}
+        lazyMount
+        unmountOnExit
+        placement="center"
+      >
+        <Portal>
+          <Dialog.Backdrop />
+          <Dialog.Positioner>
+            <Dialog.Content>
+              <Dialog.Header>
+                <Dialog.Title>{t.restart.confirmTitle}</Dialog.Title>
+              </Dialog.Header>
+              <Dialog.Body>
+                <Text>{t.restart.confirmText}</Text>
+                {(s.settingsSaved === false || s.mode === 'carsim') && (
+                  <Alert.Root status="warning" mt="3" size="sm">
+                    <Alert.Indicator />
+                    <Alert.Description>
+                      {s.settingsSaved === false && <Text>{t.restart.unsavedNote}</Text>}
+                      {s.mode === 'carsim' && <Text>{t.restart.carsimNote}</Text>}
+                    </Alert.Description>
+                  </Alert.Root>
+                )}
+              </Dialog.Body>
+              <Dialog.Footer>
+                <Dialog.ActionTrigger asChild>
+                  <Button variant="outline">{t.modeCard.cancel}</Button>
+                </Dialog.ActionTrigger>
+                <Button
+                  colorPalette="blue"
+                  onClick={() => {
+                    void s.send('restart');
+                    setConfirmOpen(false);
+                  }}
+                >
+                  {t.restart.button}
                 </Button>
               </Dialog.Footer>
               <Dialog.CloseTrigger asChild>

@@ -81,9 +81,9 @@ static void print_help(void) {
     printf("commands:\n"
            "  status                       shows adapter info such as firmware build, mode, speed, modules\n"
            "  modules                      lists all modules\n"
-           "  mode normal|passive|carsim   changes operation mode (restarts the board, without saving)\n"
-           "  cpu 48|125                   changes processor speed (saves it and restarts the board)\n"
-           "  lin normal|swapped           swapped: car on J2, buttons on J1 (saves it and restarts; hardware A)\n"
+           "  mode normal|passive|carsim   sets operation mode (restarts the board, without saving)\n"
+           "  cpu 48|125                   sets processor speed (saves it and restarts the board)\n"
+           "  lin normal|swapped           sets connector position (hardware A only)\n"
            "  trace                        debug: line levels and car-side bytes around the next 0x0D rewrite\n"
            "  probe on|off                 enable/disables probe mode\n"
            "  probe send <hex>|next|prev   sends a probe code (enables probe mode)\n"
@@ -94,6 +94,7 @@ static void print_help(void) {
            "  save                         write settings to flash\n"
            "  revert                       undo unsaved changes (restores settings stored in flash)\n"
            "  defaults                     reset all modules to their defaults (saves and restarts the board)\n"
+           "  restart                      restarts the board\n"
            "  <module>                     lists module info\n"
            "  <module> on|off              loads/unloads a module\n"
            "  <module> defaults            resets module settings to its defaults\n"
@@ -203,6 +204,8 @@ static void run_command(char *line) {
         print_status();
     } else if (strcmp(word[0], "defaults") == 0) {
         system_save_defaults();
+    } else if (strcmp(word[0], "restart") == 0 && n == 1) {
+        system_restart();
     } else if (strcmp(word[0], "mode") == 0 && n == 2) {
         for (int m = 0; m < MODE_COUNT; m++) {
             if (strcmp(word[1], mode_names[m]) != 0) continue;

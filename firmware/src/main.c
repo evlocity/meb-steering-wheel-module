@@ -113,6 +113,16 @@ void system_save_defaults(void) {
     restart();
 }
 
+void system_restart(void) {
+    bus_stop();
+    release_bus();
+    printf("restart: from saved settings, restarting\n");
+    sleep_ms(20);  // let USB send the line
+    // No settings_carry(): starts like a power-up.
+    watchdog_reboot(0, 0, 0);
+    for (;;) tight_loop_contents();
+}
+
 static void go_to_sleep(void) {
     bus_stop();
     release_bus();
