@@ -85,8 +85,12 @@ static void print_help(void) {
            "  cpu 48|125                   changes processor speed (saves it and restarts the board)\n"
            "  lin normal|swapped           swapped: car on J2, buttons on J1 (saves it and restarts; hardware A)\n"
            "  trace                        debug: line levels and car-side bytes around the next 0x0D rewrite\n"
-           "  probe <hex>|next|prev|off    test: while view is held, the car gets 0x0E key code <hex> (not saved)\n"
-           "  probe cruise <hex>           test: the same with 0x0F cruise code <hex>\n"
+           "  probe on|off                 enable/disables probe mode\n"
+           "  probe send <hex>|next|prev   sends a probe code (enables probe mode)\n"
+           "  probe setframe normal|cruise set frame to be sent in probe mode (normal = 0x0E, cruise = 0x0F)\n"
+           "  probe setsendbutton <button> set button to send probe code\n"
+           "  probe setnextbutton <button> set buttons to cycle probe codes\n"
+           "  probe setprevbutton <button> set buttons to cycle probe codes\n"
            "  save                         write settings to flash\n"
            "  revert                       undo unsaved changes (restores settings stored in flash)\n"
            "  defaults                     reset all modules to their defaults (saves and restarts the board)\n"
@@ -243,6 +247,7 @@ void console_poll(void) {
         print_status();
     }
     bus_print_log();
+    buttons_probe_poll();
     for (int c; (c = getchar_timeout_us(0)) != PICO_ERROR_TIMEOUT;) {
         if (c == '\r' || c == '\n') {
             line[len] = '\0';

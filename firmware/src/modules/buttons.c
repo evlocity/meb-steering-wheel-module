@@ -20,7 +20,6 @@
 #define NO_CRUISE 0x80
 #define TA_KEY    0x74
 #define TA_BIT    0x40
-#define PROBE_KEY 0x23  // View: while a probe runs, the car gets the probe code for it
 // A press seen in one frame changes the other frame for this long after it was last seen.
 #define OTHER_FRAME_US 150000
 
@@ -72,12 +71,22 @@ static const uint8_t ids[] = {KEYS_ID, CRUISE_ID};
 static uint8_t wheel_key = NO_KEY, wheel_cruise = NO_CRUISE;
 static uint32_t wheel_key_us, wheel_cruise_us;
 
-// The probe (console `probe`): not a setting, so it is never saved and a restart ends it. Only
-// the code is replaced; the wheel's other bytes pass, so a long press stays a long press.
-static volatile bool probe_on;
-static volatile uint8_t probe_in, probe_code;
+// Probe mode (console `probe`): the send key sends the probe code, the next and prev keys step
+// it and don't reach the car. Not a setting, so a restart ends it and resets the keys. Only the
+// code is replaced; the wheel's other bytes pass, so a long press stays a long press.
+enum { PROBE_SEND, PROBE_NEXT, PROBE_PREV, PROBE_KEYS };
+static volatile bool probe_on, probe_changed;
+static volatile uint8_t probe_in = KEYS, probe_code = 0x01;
+static volatile uint8_t probe_key[PROBE_KEYS] = {0x23, 0x04, 0x05};  // view, up, down
+static uint8_t probe_last = NO_KEY;  // the last wheel key, so a held key steps once
 
-static bool __not_in_flash_func(probing)(uint8_t wheel) { return probe_on && wheel == PROBE_KEY; }
+// What this wheel key does in probe mode, -1 = nothing (or probe mode is off).
+static int __not_in_flash_func(probe_role)(uint8_t key) {
+    for (int i = 0; probe_on && key != NO_KEY && i < PROBE_KEYS; i++) {
+        if (probe_key[i] == key) return i;
+    }
+    return -1;
+}
 
 // The button with this code in the wheel-key frame (Travel Assist included) or the cruise frame.
 static const button_t *__not_in_flash_func(pressed)(uint8_t in, uint8_t code) {
@@ -108,13 +117,31 @@ static uint8_t __not_in_flash_func(crc_change)(const uint8_t *was, const uint8_t
     return crc;
 }
 
+// The next code in this frame, either way, that no button has and that isn't "no key".
+static uint8_t __not_in_flash_func(step)(uint8_t in, uint8_t from, int dir) {
+    uint8_t code = from;
+    for (int i = 0; i < 256; i++) {
+        code = (uint8_t)(code + dir);
+        if (code != (in == KEYS ? NO_KEY : NO_CRUISE) && !pressed(in, code)) break;
+    }
+    return code;
+}
+
 static void __not_in_flash_func(relay_keys)(uint8_t *d, uint32_t now) {
     const uint8_t key = d[1];
     if (now - wheel_cruise_us >= OTHER_FRAME_US) wheel_cruise = NO_CRUISE;
     const button_t *to = sent_for(pressed(KEYS, key));
-    if (probing(key)) {
+    const int role = probe_role(key);
+    if (role == PROBE_SEND) {
         d[1] = probe_in == KEYS ? probe_code : NO_KEY;  // a cruise code goes in the cruise frame
         if (probe_in != KEYS) d[3] = 0;
+    } else if (role >= 0) {
+        if (key != probe_last) {
+            probe_code = step(probe_in, probe_code, role == PROBE_NEXT ? 1 : -1);
+            probe_changed = true;
+        }
+        d[1] = NO_KEY;
+        d[3] = 0;
     } else if (to && to->in == CRUISE) {
         d[1] = NO_KEY;  // the cruise frame carries it
         d[3] = 0;
@@ -130,6 +157,7 @@ static void __not_in_flash_func(relay_keys)(uint8_t *d, uint32_t now) {
     }
     wheel_key = key;
     wheel_key_us = now;
+    probe_last = key;
 }
 
 static void __not_in_flash_func(relay_cruise)(uint8_t *d, uint32_t now) {
@@ -149,9 +177,10 @@ static void __not_in_flash_func(relay_cruise)(uint8_t *d, uint32_t now) {
         if (to->in == BOTH) d[3] |= TA_BIT;
     }
     // A wheel key that is sent as a cruise key or as Travel Assist (its own bit: see above).
-    if (probing(wheel_key)) {
+    const int role = probe_role(wheel_key);
+    if (role == PROBE_SEND) {
         if (probe_in == CRUISE && d[2] == NO_CRUISE) d[2] = probe_code;
-    } else if (wheel_key != TA_KEY && (to = sent_for(pressed(KEYS, wheel_key)))) {
+    } else if (role < 0 && wheel_key != TA_KEY && (to = sent_for(pressed(KEYS, wheel_key)))) {
         if (to->in == CRUISE && d[2] == NO_CRUISE) d[2] = to->code;
         if (to->in == BOTH) d[3] |= TA_BIT;
     }
@@ -207,14 +236,25 @@ static const char *set(const char *key, const char *value) {
     return NULL;
 }
 
+static const char *key_name(uint8_t code) {
+    const button_t *b = pressed(KEYS, code);
+    return b ? b->name : "?";
+}
+
 void buttons_probe_print(void) {
     if (!probe_on) {
-        printf("probe: none, view works as usual\n");
+        printf("probe: off\n");
         return;
     }
-    const button_t *b = pressed(probe_in, probe_code);
-    printf("probe: view sends 0x%02X code %02X (%s)\n", probe_in == KEYS ? KEYS_ID : CRUISE_ID, probe_code,
-           b ? b->name : "unknown");
+    printf("probe: on (press %s to send frame 0x%02X with code %02X, press %s/%s to cycle codes)\n",
+           key_name(probe_key[PROBE_SEND]), probe_in == KEYS ? KEYS_ID : CRUISE_ID, probe_code,
+           key_name(probe_key[PROBE_NEXT]), key_name(probe_key[PROBE_PREV]));
+}
+
+void buttons_probe_poll(void) {
+    if (!probe_changed) return;
+    probe_changed = false;
+    buttons_probe_print();
 }
 
 static bool parse_code(const char *text, uint8_t *code) {
@@ -230,36 +270,50 @@ static bool parse_code(const char *text, uint8_t *code) {
     return n > 0;
 }
 
-// The next code in this frame, either way, that no button has and that isn't "no key".
-static uint8_t step(uint8_t in, uint8_t from, int dir) {
-    uint8_t code = from;
-    for (int i = 0; i < 256; i++) {
-        code = (uint8_t)(code + dir);
-        if (code != (in == KEYS ? NO_KEY : NO_CRUISE) && !pressed(in, code)) break;
+// Frame and code change together while the interrupt can't use them.
+static void probe_set(uint8_t in, uint8_t code, bool on) {
+    probe_on = false;
+    probe_in = in;
+    probe_code = code;
+    probe_last = NO_KEY;
+    probe_on = on;
+}
+
+static const char *probe_set_key(int role, const char *name) {
+    const button_t *b = named(name);
+    if (!b || b->in != KEYS) return "a probe key is a wheel-key button (0x0E), see `buttons`";
+    for (int i = 0; i < PROBE_KEYS; i++) {
+        if (i != role && probe_key[i] == b->code) return "that button already has another probe role";
     }
-    return code;
+    probe_key[role] = b->code;
+    return NULL;
 }
 
 const char *buttons_probe(const char *what, const char *value) {
-    uint8_t in = probe_on ? probe_in : KEYS, code = probe_on ? probe_code : NO_KEY;
+    static const char *const set_key[PROBE_KEYS] = {"setsendbutton", "setnextbutton", "setprevbutton"};
+    const uint8_t none = probe_in == KEYS ? NO_KEY : NO_CRUISE;
+    uint8_t code;
     if (!what) return NULL;
-    if (strcmp(what, "off") == 0 && !value) {
-        probe_on = false;
-        return NULL;
-    }
-    if ((strcmp(what, "next") == 0 || strcmp(what, "prev") == 0) && !value) {
-        code = step(in, code, what[0] == 'n' ? 1 : -1);
+    if (!value && (strcmp(what, "on") == 0 || strcmp(what, "off") == 0)) {
+        probe_set(probe_in, probe_code, what[1] == 'n');
+    } else if (!value && (strcmp(what, "next") == 0 || strcmp(what, "prev") == 0)) {
+        probe_set(probe_in, step(probe_in, probe_code, what[0] == 'n' ? 1 : -1), true);
+    } else if (value && strcmp(what, "send") == 0) {
+        if (!parse_code(value, &code)) return "the code is one or two hex digits, 00-FF";
+        if (code == none) return probe_in == KEYS ? "00 is no key" : "80 is no cruise key";
+        probe_set(probe_in, code, true);
+    } else if (value && strcmp(what, "setframe") == 0) {
+        bool cruise = strcmp(value, "cruise") == 0;
+        if (!cruise && strcmp(value, "normal") != 0) return "the frame is normal (0x0E) or cruise (0x0F)";
+        uint8_t in = cruise ? CRUISE : KEYS;
+        if (in != probe_in) probe_set(in, step(in, cruise ? NO_CRUISE : NO_KEY, 1), probe_on);
     } else {
-        if (strcmp(what, "cruise") == 0 && value) in = CRUISE, what = value;
-        else if (value) return "expected: off, next, prev, <hex> or cruise <hex>";
-        else in = KEYS;
-        if (!parse_code(what, &code)) return "the code is one or two hex digits, 00-FF";
-        if (code == (in == KEYS ? NO_KEY : NO_CRUISE)) return in == KEYS ? "00 is no key" : "80 is no cruise key";
+        for (int i = 0; value && i < PROBE_KEYS; i++) {
+            if (strcmp(what, set_key[i]) == 0) return probe_set_key(i, value);
+        }
+        return "expected: on, off, next, prev, send <hex>, setframe normal|cruise or "
+               "setsendbutton|setnextbutton|setprevbutton <button>";
     }
-    probe_on = false;  // the interrupt never sees a new code with the old frame
-    probe_in = in;
-    probe_code = code;
-    probe_on = true;
     return NULL;
 }
 

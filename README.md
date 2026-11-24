@@ -824,17 +824,32 @@ set.
   reported, so a button can't stay pressed when its frame stops coming.
 * The 0/1 cruise switch is the SIG wire, not LIN, so it can't be remapped.
 
-**To find codes the car knows but no button sends** (from build 18): `probe` makes View send
-any code, in the car in `mode normal`. The captures have no long press (every press is
-5–8 frames with byte 3 `01`), so it is unknown whether the wheel marks one itself. The probe
-replaces only the code, so a long press of View tests a long press of the code either way.
+**To find codes the car knows but no button sends** (probe mode, build 22): switch it on
+once from the console, then work from the wheel in the car (`mode normal`):
+
+* **View** sends the probe code. Press it, then hold it ~3 s, and watch the car.
+* **Up** goes to the next code no button has, **Down** to the previous one. Up and Down
+  don't reach the car while probe mode is on. Each press steps once, and the board prints
+  the new code (`probe: on (press view to send frame 0x0E with code 06, press up/down to cycle codes)`).
+
+The captures have no long press (every press is 5–8 frames with byte 3 `01`), so it is
+unknown whether the wheel marks one itself. Probe mode replaces only the code, so a long
+press of View tests a long press of the code either way.
 
 ```
-probe 01               View sends 0x0E code 01: press it, then hold it ~3 s, watch the car
-probe next             the next code no button has: 06 (02-05 and 07 are known)
-probe cruise 90        View sends 0x0F cruise code 90 instead
-probe off              View is View again (a restart also ends it)
+probe on                     probe mode on, from the last code (0x0E 01 after a restart)
+probe off                    View, Up and Down work as usual again
+probe send 26                jump to code 26 (and switch probe mode on)
+probe next | prev            step from the console instead of the wheel
+probe setframe cruise        codes go in 0x0F, from 83 (setframe normal: 0x0E, from 01)
+probe setsendbutton heat     another wheel key sends the code; setnextbutton and
+                             setprevbutton change the step keys the same way
 ```
+
+Only `0x0E` buttons can be probe keys, each with one role. Nothing here is saved: a restart
+switches probe mode off and gives View, Up and Down their roles back. While probe mode is on,
+other buttons and their remaps work as usual (with the default remaps, Next Track still sends
+Down to the car).
 
 About 240 `0x0E` codes, so a pass takes 30–40 minutes. Do it parked, ignition on, and once
 more with READY on for codes that only matter while driving. Codes the car doesn't know are
@@ -861,7 +876,7 @@ Commands, in the same USB terminal:
 | `cpu 48\|125` | Processor speed in MHz. Saves only the speed to flash and restarts at it (`cpu: 48 MHz saved, restarting`), in the same operation mode; other unsaved changes carry over. `cpu` alone prints the current speed. |
 | `lin normal\|swapped` | Which connector has the car's LIN wire: `normal` J1, `swapped` J2 (see "LIN wires swapped" above; hardware A only). Saves only this to flash and restarts (`lin: swapped saved, restarting`), like `cpu`. `lin` alone prints it. |
 | `trace` | Debug: waits for the next `0x0D` rewrite (operation mode normal, backlight on), records every level change on car RXD/TXD, wheel RXD/TXD, the injector's TX pin and the bypass, plus every car-side UART byte with its error flags, from 1.5 ms before to 30 ms after it, then prints them (`P <us> car_rx car_tx whl_rx whl_tx inject bypass`, `U <us> <byte> [FE] [BE] [OE]`, times from the PID). The capture runs in the main loop, so an interrupt can now and then leave a gap: run it again if the part after the PID is empty. |
-| `probe <hex>\|next\|prev\|off`, `probe cruise <hex>` | Test: while View is held, the car gets `0x0E` key code `<hex>` (`probe cruise`: `0x0F` cruise code, CRC corrected) instead of View. Only the code is replaced, so a long press of View is a long press of the code. `next`/`prev` go to the next code no button has. Never saved: a restart ends it. Needs the `buttons` module on. Prints `probe: view sends 0x0E code 26 (unknown)`. |
+| `probe on\|off`, `probe send <hex>\|next\|prev`, `probe setframe normal\|cruise`, `probe setsendbutton\|setnextbutton\|setprevbutton <button>` | Test (probe mode): View sends the probe code to the car (`0x0E`, or `0x0F` with the CRC corrected after `setframe cruise`), Up/Down step to the next/previous code no button has and don't reach the car. Only the code is replaced, so a long press stays a long press. The `set…button` commands give the three roles to other `0x0E` buttons. Never saved: a restart switches it off and resets the keys. Needs the `buttons` module on. Prints `probe: on (press view to send frame 0x0E with code 26, press up/down to cycle codes)`, also after every step from the wheel. |
 | `backlight` | The module's settings and what they do. |
 | `backlight on\|off` | Load or unload the module. |
 | `backlight min 10` | Change a setting (only while the module is on). |

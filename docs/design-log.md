@@ -1203,6 +1203,39 @@ To find out whether the car does something with key codes no button sends, the c
 - Not yet run in the car. Codes found there go into the buttons list in `buttons.c` and the
   console app's `KEYS_0E`/`KEYS_0F`.
 
+## 32. Probe mode from the wheel (24 Nov, build 22)
+
+With build 18, every step to another code was a console command, so in the car you'd type
+between presses. Now `probe on` switches probe mode on once, and the wheel does the rest:
+View sends the code, Up steps to the next unknown code, Down to the previous one.
+
+- Up and Down are held back from the car while probe mode is on, or the cluster's menus
+  would move with every step.
+- One step per press, on the press edge (the last `0x0E` key wasn't this one). A held key
+  doesn't repeat, so a long press can't skip codes.
+- The step runs in the UART interrupt, which can't print. It sets a flag, and the main loop
+  prints the status line, so the console app's log shows each new code.
+- `probe setsendbutton|setnextbutton|setprevbutton <button>` give the roles to other
+  buttons. Only `0x0E` buttons (taking a cruise key would also mean holding back the
+  `0x0F` frame), each with one role. Not saved, like probe mode itself.
+- `probe setframe normal|cruise` replaces `probe cruise <hex>`, and `probe send <hex>`
+  replaces `probe <hex>`. A frame switch starts at that frame's first unknown code (`01`,
+  `83`).
+- Probe roles look at the key the wheel sent, before any remap. With the default remaps,
+  Next Track is still sent to the car as Down.
+
+**Checked**
+
+- Firmware builds without warnings. On the console app's demo board: Down from `01` steps to
+  `FF`, Up steps `90` → `91` → `92` in the cruise frame, stepping skips known codes (26 → 24
+  passes Heat's `25`), and Up/Down show as `no key · wheel sent Down` on the car side.
+  `setsendbutton heat`, `setnextbutton ok` and the errors (a cruise button, a role already
+  taken, the old `probe 26`) also behave as described.
+
+**Still open**
+
+- Not yet run in the car.
+
 ---
 
 ## Tooling notes

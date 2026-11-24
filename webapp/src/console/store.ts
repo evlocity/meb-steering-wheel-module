@@ -544,6 +544,8 @@ class ConsoleStore {
     } else if ((m = line.match(/^! dropped (\d+)/))) {
       this.dropped += Number(m[1]);
       return 'warn';
+    } else if (line.startsWith('probe: ')) {
+      // an event, so "Events only" keeps the probe steps
     } else {
       return '';
     }
