@@ -9,6 +9,7 @@
 #include "led.h"
 #include "hardware/clocks.h"
 #include "module.h"
+#include "modules/buttons.h"
 #include "pico/stdio_usb.h"
 #include "pico/stdlib.h"
 #include "settings.h"
@@ -84,6 +85,8 @@ static void print_help(void) {
            "  cpu 48|125                   changes processor speed (saves it and restarts the board)\n"
            "  lin normal|swapped           swapped: car on J2, buttons on J1 (saves it and restarts; hardware A)\n"
            "  trace                        debug: line levels and car-side bytes around the next 0x0D rewrite\n"
+           "  probe <hex>|next|prev|off    test: while view is held, the car gets 0x0E key code <hex> (not saved)\n"
+           "  probe cruise <hex>           test: the same with 0x0F cruise code <hex>\n"
            "  save                         write settings to flash\n"
            "  revert                       undo unsaved changes (restores settings stored in flash)\n"
            "  defaults                     reset all modules to their defaults (saves and restarts the board)\n"
@@ -151,6 +154,21 @@ static void cpu_command(const char *value) {
     printf("error: cpu is 48 or 125 (MHz)\n");
 }
 
+static void probe_command(const char *what, const char *value) {
+    const module_t *m = module_find("buttons");
+    if (what && !module_on[module_index(m)]) {
+        printf("error: probe: buttons is off (not loaded), switch it on first\n");
+        return;
+    }
+    const char *err = buttons_probe(what, value);
+    if (err) {
+        printf("error: probe: %s\n", err);
+        return;
+    }
+    modules_sync();  // a probe takes the button frames
+    buttons_probe_print();
+}
+
 static void run_command(char *line) {
     char *word[4] = {0};
     int n = 0;
@@ -165,6 +183,8 @@ static void run_command(char *line) {
         print_status();
     } else if (strcmp(word[0], "trace") == 0) {
         bus_trace();
+    } else if (strcmp(word[0], "probe") == 0) {
+        probe_command(word[1], word[2]);
     } else if (strcmp(word[0], "help") == 0) {
         print_help();
     } else if (strcmp(word[0], "save") == 0) {

@@ -973,6 +973,35 @@ same, [feature-ideas.md](feature-ideas.md)). A blank board starts with them; a b
 saved settings keeps its own until `buttons defaults` or `defaults`. The web app's demo board
 starts the same way.
 
+## 31. Probing unknown key codes (24 Nov, build 18)
+
+To find out whether the car does something with key codes no button sends, the console has
+`probe`. While View is held, the car gets the probe code in its place.
+
+- A key code is one byte, so `0x0E` has 256 codes, 14 of them known. The `0x0F` cruise codes
+  look like bits on `0x80` (`81 82 84 88 B0`), so only a few are left to try there.
+- Long presses: none of the captures has one. In `capture2.txt` every press lasts 5–8
+  frames, byte 3 is `01` throughout and no other byte changes. So it is unknown whether the
+  wheel marks a long press itself or the car times how long the code repeats. The probe
+  only replaces the code and passes the wheel's other bytes, so holding View works either
+  way.
+- Manual stepping (`probe next`), not a timed loop like `carwalk`: a code may open a menu
+  or need a long press, and with a loop a reaction can't be tied to one code.
+- Not a setting: never saved, so a restart always ends it, and the `buttons` settings (and
+  the console app's select boxes) are unchanged. It overrides a View remap while it runs.
+- `next`/`prev` skip codes a button already has and "no key" (`00`, or `80` for cruise).
+
+**Checked**
+
+- Firmware builds without warnings. The demo board in the console app does the same as the
+  firmware: `probe 26` sends `26` for View with byte 3 untouched, `probe cruise 90` puts `90`
+  in `0x0F` with a corrected CRC and empties `0x0E`, `next` skips known codes.
+
+**Still open**
+
+- Not yet run in the car. Codes found there go into the buttons list in `buttons.c` and the
+  console app's `KEYS_0E`/`KEYS_0F`.
+
 ---
 
 ## Tooling notes

@@ -76,6 +76,7 @@ const BUTTONS: DemoButton[] = (
 const BUTTONS_SUMMARY = 'button remap';
 const BUTTONS_HELP = '* none|*  the button the car gets instead; none = no remap';
 const TA_BIT = 0x40;
+const PROBE_KEY = 0x23; // View, as modules/buttons.c
 
 interface RemapSettings {
   on: boolean;
@@ -96,6 +97,7 @@ class DemoBoard {
   private heldFrames = new Map<number, number[]>(); // the wheel's last response per relayed frame
   private wheelKey = 0; // what the wheel last reported, for remaps that cross frames
   private wheelCruise = KEY_0F_IDLE;
+  private probe: { in: 'keys' | 'cruise'; code: number } | null = null; // console `probe`, never saved
   private unsaved = false; // module changes; mode and speed are compared with the saved ones
   private savedMode: Mode = 'normal';
   private savedCpu = 48;
@@ -158,6 +160,7 @@ class DemoBoard {
   /** Whether a remap involves this frame: only then the module takes it. */
   private takes(id: number) {
     if (this.mode === 'passive' || !this.remap.on) return false;
+    if (this.probe && (id === 0x0e || this.probe.in === 'cruise')) return true;
     return BUTTONS.some((b) => {
       const to = this.sentFor(b);
       if (!to) return false;
@@ -170,7 +173,10 @@ class DemoBoard {
   private relayKeys(wheel: number[]) {
     const d = [...wheel];
     let to = this.sentFor(this.pressed('keys', d[1]));
-    if (to && to.in === 'cruise') {
+    if (this.probe && d[1] === PROBE_KEY) {
+      d[1] = this.probe.in === 'keys' ? this.probe.code : 0;
+      if (this.probe.in !== 'keys') d[3] = 0;
+    } else if (to && to.in === 'cruise') {
       d[1] = 0;
       d[3] = 0;
     } else if (to) {
@@ -196,7 +202,9 @@ class DemoBoard {
       d[2] = to.in === 'cruise' ? to.code : KEY_0F_IDLE;
       if (to.in === 'both') d[3] |= TA_BIT;
     }
-    if (this.wheelKey !== KEY_0E_TA && (to = this.sentFor(this.pressed('keys', this.wheelKey)))) {
+    if (this.probe && this.wheelKey === PROBE_KEY) {
+      if (this.probe.in === 'cruise' && d[2] === KEY_0F_IDLE) d[2] = this.probe.code;
+    } else if (this.wheelKey !== KEY_0E_TA && (to = this.sentFor(this.pressed('keys', this.wheelKey)))) {
       if (to.in === 'cruise' && d[2] === KEY_0F_IDLE) d[2] = to.code;
       if (to.in === 'both') d[3] |= TA_BIT;
     }
@@ -255,6 +263,8 @@ class DemoBoard {
     this.out('  mode normal|passive|carsim   changes operation mode (restarts the board, without saving)');
     this.out('  cpu 48|125                   changes processor speed (saves it and restarts the board)');
     this.out('  lin normal|swapped           swapped: car on J2, buttons on J1 (saves it and restarts; hardware A)');
+    this.out('  probe <hex>|next|prev|off    test: while view is held, the car gets 0x0E key code <hex> (not saved)');
+    this.out('  probe cruise <hex>           test: the same with 0x0F cruise code <hex>');
     this.out('  save                         write settings to flash');
     this.out('  revert                       undo unsaved changes (restores settings stored in flash)');
     this.out('  defaults                     reset all modules to their defaults (saves and restarts the board)');
@@ -302,6 +312,7 @@ class DemoBoard {
     this.heldFrames.clear();
     this.wheelKey = 0;
     this.wheelCruise = KEY_0F_IDLE;
+    this.probe = null; // a restart ends a probe
     this.status();
     const keys0E = Object.keys(KEYS_0E).map(Number).filter((k) => k !== KEY_0E_TA);
     const keys0F = Object.keys(KEYS_0F).map(Number);
@@ -320,8 +331,10 @@ class DemoBoard {
     // the same button in a row. Taps last 0.1-0.25 s; one single press in seven is held ~1 s.
     const next = () => {
       const r = Math.random();
-      // Half the presses are buttons with a remap, so a new remap shows up soon.
-      const remapped = BUTTONS.filter((b) => this.remap.on && this.remap.sent[b.name]);
+      // Half the presses are buttons with a remap (or View while probing), so a change shows up soon.
+      const remapped = BUTTONS.filter(
+        (b) => this.remap.on && (this.remap.sent[b.name] || (this.probe && b.in === 'keys' && b.code === PROBE_KEY)),
+      );
       const b = remapped.length && Math.random() < 0.5 ? pick(remapped) : null;
       const key = b
         ? b.in === 'keys'
@@ -566,6 +579,8 @@ class DemoBoard {
             this.out(this.moduleLine());
           }
         } else this.out('error: backlight: expected: on, off, defaults or <setting> <value>');
+      } else if (w[0] === 'probe') {
+        this.probeCommand(w[1], w[2]);
       } else if (w[0] === 'buttons') {
         const r = this.remap;
         if (w.length === 1) this.buttonsHelp();
@@ -592,6 +607,39 @@ class DemoBoard {
         } else this.out('error: buttons: expected: on, off, defaults or <setting> <value>');
       } else this.out('error: unknown command, type help');
     }
+  }
+
+  // ---- probe, as console.c and modules/buttons.c ----
+
+  private probeLine() {
+    const p = this.probe;
+    if (!p) return 'probe: none, view works as usual';
+    const b = this.pressed(p.in, p.code);
+    return `probe: view sends 0x${p.in === 'keys' ? '0E' : '0F'} code ${hex(p.code)} (${b ? b.name : 'unknown'})`;
+  }
+  private probeCommand(what?: string, value?: string) {
+    if (what && !this.remap.on) return this.out('error: probe: buttons is off (not loaded), switch it on first');
+    let frame: 'keys' | 'cruise' = this.probe?.in ?? 'keys';
+    let code = this.probe?.code ?? 0;
+    const none = (f: 'keys' | 'cruise') => (f === 'keys' ? 0 : KEY_0F_IDLE);
+    if (what === 'off' && !value) this.probe = null;
+    else if ((what === 'next' || what === 'prev') && !value) {
+      for (let i = 0; i < 256; i++) {
+        code = (code + (what === 'next' ? 1 : 255)) & 0xff;
+        if (code !== none(frame) && !this.pressed(frame, code)) break;
+      }
+      this.probe = { in: frame, code };
+    } else if (what) {
+      let text = what;
+      if (what === 'cruise' && value) [frame, text] = ['cruise', value];
+      else if (value) return this.out('error: probe: expected: off, next, prev, <hex> or cruise <hex>');
+      else frame = 'keys';
+      if (!/^[0-9a-f]{1,2}$/i.test(text)) return this.out('error: probe: the code is one or two hex digits, 00-FF');
+      code = parseInt(text, 16);
+      if (code === none(frame)) return this.out(`error: probe: ${frame === 'keys' ? '00 is no key' : '80 is no cruise key'}`);
+      this.probe = { in: frame, code };
+    }
+    this.out(this.probeLine());
   }
 
   private restart(announce: string, change: () => void) {

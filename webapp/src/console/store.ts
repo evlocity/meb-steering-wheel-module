@@ -120,7 +120,7 @@ type Pending =
   | { kind: 'save' | 'defaults' | 'revert' }
   | { kind: 'on' | 'off' | 'module-defaults'; module: string };
 
-const NOT_MODULES = new Set(['firmware', 'hardware', 'lin', 'mode', 'cpu', 'settings', 'carsim', 'error', 'sleep', 'commands', 'modules']);
+const NOT_MODULES = new Set(['firmware', 'hardware', 'lin', 'mode', 'cpu', 'settings', 'carsim', 'error', 'sleep', 'commands', 'modules', 'probe']);
 
 /** A restart the board announced: into another operation mode, or at another processor speed (MHz). */
 const CLEAR_ON_RECONNECT_KEY = 'log.clearOnReconnect';
