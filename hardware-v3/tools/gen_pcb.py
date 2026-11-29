@@ -189,7 +189,7 @@ def route():
     print("routed:", len(tracks), "track segments,", len(vias), "vias")
 
 
-def silk(board, text, x, y, size=0.8, right=False, angle=0, back=False):
+def silk(board, text, x, y, size=0.8, left=False, angle=0, back=False):
     t = pcbnew.PCB_TEXT(board)
     t.SetText(text)
     t.SetPosition(pt(x, y))
@@ -198,8 +198,8 @@ def silk(board, text, x, y, size=0.8, right=False, angle=0, back=False):
     t.SetMirrored(back)
     t.SetTextSize(pcbnew.VECTOR2I(MM(size), MM(size)))
     t.SetTextThickness(MM(0.15 if size >= 1 else 0.12))
-    if right:
-        t.SetHorizJustify(pcbnew.GR_TEXT_H_ALIGN_RIGHT)
+    if left:
+        t.SetHorizJustify(pcbnew.GR_TEXT_H_ALIGN_LEFT)
     board.Add(t)
     return t
 
@@ -219,6 +219,7 @@ def hull(boxes):
     return (min(o[0] for o in boxes), min(o[1] for o in boxes), max(o[2] for o in boxes), max(o[3] for o in boxes))
 
 
+LEGEND_X = (8.5, 6.6)              # bottom pin table: where the number and the name column start
 # Left off the silkscreen: the module covers its part of the top side, the connectors carry their names.
 NO_REF = ("U1", "J1", "J2")
 
@@ -295,12 +296,15 @@ def finish():
     # The connector names between the two connectors: seen with the module and both plugs in place.
     silk(board, "CAR", 22.4, 9.95)
     silk(board, "WHEEL", 21.3, 12.25)
-    # Bottom: the pins of both connectors, on the part of this side that has no copper.
-    legend = ("J1 CAR", "1 SIG", "2 KL30", "3 LIN", "4 GND", "", "J2 WHEEL", "2 GND", "3 LIN", "4 KL30", "5 SIG",
-              "", "rev C")
-    for i, line in enumerate(legend):
-        if line:
-            silk(board, line, 5.65, 9.9 + 1.05 * i, back=True)
+    # Bottom: the pins of both connectors in two columns, on the part of this side that has no copper.
+    # Seen from below x runs the other way: both columns start at their larger x.
+    table = (("J1", "CAR"), ("1", "SIG"), ("2", "KL30"), ("3", "LIN"), ("4", "GND"), (),
+             ("J2", "WHEEL"), ("1", "NC"), ("2", "GND"), ("3", "LIN"), ("4", "KL30"), ("5", "SIG"), (), ("rev C",))
+    y = 9.8
+    for row in table:
+        for text, x in zip(row, LEGEND_X):
+            silk(board, text, x, y, left=True, back=True)
+        y += 1.05 if row else 0.55
     place_refs(board)
     pcbnew.SaveBoard(PCB, board)
     print("finished")

@@ -416,7 +416,8 @@ The circuit and the parts are the same.
   K1, and passes between two module pins to its transceiver.
 * **Pin names:** `CAR` and `WHEEL` on the top between the connectors. The pins of both are
   listed on the bottom. The two pin rows mirror each other: from the gap between the
-  connectors outwards SIG, KL30, LIN, GND. J2's fifth pin, at its far end, is not connected.
+  connectors outwards SIG, KL30, LIN, GND. J2's pin 1, at its far end past GND, is not
+  connected (`NC` in the list).
 * **Supply:** a linear regulator would have to burn about 1 W: the ESP32 draws on the order
   of 100 mA with its radio on, and 340 mA in peaks. U4 is a 60 V, 0.6 A step-down converter at 2.1 MHz, set
   to 4.6 V by R2/R3 (0.765 V × (1 + 100k / 20k)). It feeds the module's 5V pin through D5; the

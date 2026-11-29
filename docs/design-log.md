@@ -1333,8 +1333,9 @@ board, with the USB socket pointing up.
 **Silkscreen**
 
 - Top: `CAR` and `WHEEL` between the two connectors, where they can be read with the module
-  and both plugs in place. Bottom: the pins of both connectors as a list, on the part of
-  that side that has no copper. 20 of the 25 reference designators found room.
+  and both plugs in place. Bottom: the pins of both connectors in two columns, the numbers
+  and then the names, on the part of that side that has no copper. 20 of the 25 reference
+  designators found room.
 
 **Result**
 
