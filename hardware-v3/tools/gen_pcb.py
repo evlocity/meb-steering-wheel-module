@@ -14,7 +14,7 @@ import pcbnew
 sys.path.insert(0, os.path.dirname(__file__))
 from gen_sch import PROJECT, lib_symbol, uid  # noqa: E402
 from sexpr import find, find1  # noqa: E402
-from netlist import BOARD, MODULE_W, ORIGIN, PARTS  # noqa: E402
+from netlist import BOARD, BOARD_H, BOARD_W, BOARD_X0, MODULE_H, MODULE_W, ORIGIN, PARTS  # noqa: E402
 
 HW = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 PCB = os.path.join(HW, PROJECT + ".kicad_pcb")
@@ -23,8 +23,8 @@ MM = pcbnew.FromMM
 NAME = "ID LIN light adapter rev C"
 VIA, VIA_DRILL = 0.6, 0.3
 LAYERS = {"F": pcbnew.F_Cu, "G": pcbnew.In1_Cu, "P": pcbnew.In2_Cu, "B": pcbnew.B_Cu}
-# Under the module's ceramic antenna (board frame x0, y0, x1): no plane copper from y0 to the edge.
-ANT = (3.0, 20.6, 13.6)
+# Under the module's ceramic antenna (board frame x0, y0, x1, y1): no copper on any layer.
+ANT = (3.0, 20.6, 13.5, 23.8)
 
 # Board Setup > Physical Stackup: JLCPCB's standard 1.6 mm 4-layer build (JLC04161H-7628).
 STACKUP = """\t\t(stackup
@@ -167,7 +167,7 @@ def route():
         v.SetNet(net(name))
         board.Add(v)
 
-    # Inner layer 1: one GND plane. It stops short of the far end, where the module's antenna is.
+    # Inner layer 1: one GND plane, with a window under the module's antenna.
     z = pcbnew.ZONE(board)
     z.SetLayer(pcbnew.In1_Cu)
     z.SetNet(net("GND"))
@@ -178,12 +178,21 @@ def route():
     z.SetThermalReliefGap(MM(0.25))
     z.SetThermalReliefSpokeWidth(MM(0.4))
     z.SetIslandRemovalMode(pcbnew.ISLAND_REMOVAL_MODE_ALWAYS)
-    w, h = BOARD[2] - BOARD[0], BOARD[3] - BOARD[1]
-    ol = z.Outline()
-    ol.NewOutline()
-    for x, y in ((0, 0), (w, 0), (w, h), (ANT[2], h), (ANT[2], ANT[1]), (ANT[0], ANT[1]), (ANT[0], h), (0, h)):
-        ol.Append(pt(x, y).x, pt(x, y).y)
+    rect_poly(z, BOARD_X0, 0, BOARD_X0 + BOARD_W, BOARD_H)
     board.Add(z)
+    k = pcbnew.ZONE(board)
+    k.SetIsRuleArea(True)
+    layers = pcbnew.LSET()
+    for cu in LAYERS.values():
+        layers.AddLayer(cu)
+    k.SetLayerSet(layers)
+    k.SetZoneName("antenna window")
+    for forbid in (k.SetDoNotAllowZoneFills, k.SetDoNotAllowTracks, k.SetDoNotAllowVias):
+        forbid(True)
+    for allow in (k.SetDoNotAllowPads, k.SetDoNotAllowFootprints):
+        allow(False)
+    rect_poly(k, *ANT)
+    board.Add(k)
     pcbnew.ZONE_FILLER(board).Fill(board.Zones())
     pcbnew.SaveBoard(PCB, board)
     print("routed:", len(tracks), "track segments,", len(vias), "vias")
@@ -229,7 +238,7 @@ def place_refs(board):
     pad, via, part body, silkscreen or board edge. Tried in order: centred above, below, left or
     right of the part, then slid along that side, then a step further out. A part with no free
     spot goes without."""
-    w, h = BOARD[2] - BOARD[0], BOARD[3] - BOARD[1]
+    x0, x1 = BOARD_X0, BOARD_X0 + BOARD_W
     placed, hidden = [], []
     for back in (False, True):
         silk_layer = pcbnew.B_SilkS if back else pcbnew.F_SilkS
@@ -238,7 +247,7 @@ def place_refs(board):
                    if isinstance(d, pcbnew.PCB_TEXT) and d.GetLayer() == silk_layer]
         blocked += [bbox(t, 0.1) for t in board.GetTracks() if t.Type() == pcbnew.PCB_VIA_T]
         if not back:  # the module's two pin headers lie on the top side
-            blocked += [(0, 0, 2.8, h), (MODULE_W - 2.8, 0, MODULE_W, h)]
+            blocked += [(0, 0, 2.8, MODULE_H), (MODULE_W - 2.8, 0, MODULE_W, MODULE_H)]
         mine = []
         for fp in board.GetFootprints():
             blocked += [bbox(p, 0.1) for p in fp.Pads() if p.IsOnLayer(cu)]
@@ -276,7 +285,7 @@ def place_refs(board):
                 ref.SetTextAngleDegrees(a)
                 ref.SetPosition(pt(x, y))
                 b = bbox(ref)
-                inside = 0.3 <= b[0] and b[2] <= w - 0.3 and 0.3 <= b[1] and b[3] <= h - 0.3
+                inside = x0 + 0.3 <= b[0] and b[2] <= x1 - 0.3 and 0.3 <= b[1] and b[3] <= BOARD_H - 0.3
                 if inside and not any(hits(b, o) for o in blocked):
                     blocked.append(bbox(ref, 0.1))
                     placed.append(fp.GetReference())
@@ -293,9 +302,10 @@ def finish():
     # Top: only seen before the module goes on. Board name at the antenna end, where no parts are.
     for i, line in enumerate(("ID LIN light", "adapter rev C")):
         silk(board, line, 9.0, 21.3 + 1.2 * i)
-    # The connector names between the two connectors: seen with the module and both plugs in place.
-    silk(board, "CAR", 22.4, 9.95)
-    silk(board, "WHEEL", 21.3, 12.25)
+    # The connector names beside the module, each above its connector and reading away from it: seen
+    # with the module and both plugs in place.
+    silk(board, "WHEEL", BOARD_X0 + 0.6, MODULE_H - 0.3, left=True, angle=90)
+    silk(board, "CAR", MODULE_W + 0.6, MODULE_H - 0.3, left=True, angle=90)
     # Bottom: the pins of both connectors in two columns, on the part of this side that has no copper.
     # Seen from below x runs the other way: both columns start at their larger x.
     table = (("J1", "CAR"), ("1", "SIG"), ("2", "KL30"), ("3", "LIN"), ("4", "GND"), (),

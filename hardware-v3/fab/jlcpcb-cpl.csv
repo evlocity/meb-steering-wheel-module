@@ -1,12 +1,12 @@
 Designator,Mid X,Mid Y,Layer,Rotation
 C2,112.250mm,-107.900mm,Bottom,180
 C3,112.250mm,-115.550mm,Bottom,180
-C4,123.200mm,-103.350mm,Bottom,90
+C4,115.350mm,-124.400mm,Bottom,180
 C6,113.600mm,-104.400mm,Bottom,90
-D1,119.200mm,-107.150mm,Bottom,90
-K1,121.000mm,-118.200mm,Bottom,0
-R5,119.000mm,-122.600mm,Bottom,180
-TVS1,119.200mm,-111.950mm,Bottom,270
+D1,107.300mm,-124.900mm,Bottom,0
+K1,114.400mm,-127.500mm,Bottom,270
+R5,117.850mm,-124.500mm,Bottom,0
+TVS1,107.250mm,-127.600mm,Bottom,0
 C1,106.600mm,-107.050mm,Top,270
 C5,109.000mm,-115.405mm,Top,90
 C7,109.500mm,-102.600mm,Top,270
@@ -14,8 +14,8 @@ C8,108.000mm,-112.220mm,Top,270
 D2,109.000mm,-106.950mm,Top,270
 D4,106.600mm,-116.180mm,Top,180
 D5,103.900mm,-102.300mm,Top,270
-J1,121.200mm,-104.750mm,Top,90
-J2,121.200mm,-118.100mm,Top,90
+J1,114.400mm,-126.700mm,Top,0
+J2,104.200mm,-126.700mm,Top,0
 L1,112.800mm,-104.650mm,Top,270
 R1,106.375mm,-117.900mm,Top,180
 R2,103.900mm,-105.300mm,Top,0

@@ -1359,6 +1359,122 @@ board, with the USB socket pointing up.
   notes), with the render sizes it now has.
 - The range with the connectors beside the antenna end: check at bring-up, as before.
 
+## 36. Rev C: the connectors to the far end (29 Nov)
+
+Request, the same day as §35: can both connectors go on the bottom instead, the side opposite
+the USB port? Then do that; the board may get slightly larger.
+
+**What "the bottom" is**
+
+- The board edge at the bottom when the USB socket points up, as in "both on the right side"
+  of §35: the end away from the USB socket. The connectors stay on the top, the side of the
+  module, which the first request of the day asked for.
+
+**Is it possible**
+
+- Yes. The plugs then go in from the far end and both cables leave opposite the USB cable.
+- **Width:** over its solder tabs the 4-pin connector is 8.45 mm wide and the 5-pin one
+  9.7 mm. With their courtyards apart and the tabs at least 0.55 mm from the board edges that
+  is **20.4 mm**. The module is 18.0 mm, so the board is 1.2 mm wider on each side, with the
+  module in the middle. (§27's 18.4 mm was the two connectors with 0.2 mm between their tabs
+  and nothing to the edges.)
+- **Length:** the strip is 6.4 mm deep, as it was along the side: pin pads from 0.5 mm past
+  the module's end, solder tabs to 0.5 mm from the board edge. 23.5 + 6.4 = **29.9 mm**.
+- **Which goes where:** J2 on the left and J1 on the right, seen from the top with the USB
+  socket up. Then SIG and KL30 of the two face each other across the gap and go straight
+  over. The other way round both links would run the length of the strip.
+- **A stepped outline** (18.0 mm wide at the module, 20.4 mm at the strip, 554 mm²):
+  considered. The device is 20.4 mm wide either way, the steps would be 1.2 mm, and the
+  rectangle's two margins carry the connector names. Not done.
+- **Back to back past the far end** (§35), cables leaving to the left and right: 18 × 34.5 mm.
+  Not what was asked.
+
+**The strip, top**
+
+- SIG runs from pin pad to pin pad, 5.2 mm. KL30 runs under the two connector bodies,
+  0.25 mm from the pin pads and from the solder tabs, as before.
+- J2: GND and LIN go down through vias under its body, as before.
+- J1: K1 lies under it on the other side, so no via goes under J1's pins. LIN goes left under
+  J1's body on the top to a via between K1's two left pads. GND has one via between K1's two
+  right pads and one on the module side of the pin row.
+
+**The bottom**
+
+- **K1 under J1,** turned so its long side lies along the board's end. Its two LED pins face
+  the right edge: R5 sits between the last module pin (GP7) and K1.
+- **D1 and TVS1 under J2.** KL30 comes down through a via on its top line, right at D1.
+  TVS1's GND via is 2 mm from J2's two GND vias. VBAT goes to the power layer through a via
+  between the solder tabs of the two connectors, passes under K1 and runs up to U3's WAKE_N
+  via: 16.5 mm, 0.5 mm wide. It no longer passes between two module pins. From the TVS to C1
+  it is about 37 mm of inner-layer track: about 87 mΩ, 13 mV at 150 mA (an estimate from the
+  track lengths and the 15 µm copper, as in §35).
+- **LIN, wheel half:** from J2's via along the board's end to K1, around K1's left end, and up
+  into the board at x = 13.75 mm. At the height of U3 it turns left onto the path it had.
+- **LIN, car half:** from K1 through C4 and up at x = 14.5 mm. It passes the WAKE_N vias of U3
+  and U2 on their left (0.33 mm), steps around R4's GND via (0.23 mm) and reaches the path
+  it had above C2. Neither half passes between two module pins any more.
+- **Why both go up inside the pin rows,** beside the antenna window, and not in the 1.2 mm
+  outside the right row:
+  - the car half outside would cross the bypass LED line, which comes down from the last pin
+    of that row;
+  - the wheel half outside (in between pins 16 and 17, as before) would be crossed by the car
+    half on its way up to U2.
+  - So both go inside, the wheel half on the left because it turns left first.
+- **C4** sits where the car half leaves the strip; its GND via is J1's second one.
+- With the board unpowered the way from J1 through K1 to J2 is about 18 mm.
+- On the bottom C4 is 1.2 mm and R5 1.5 mm from the solder pad of the last pin (R5 was at
+  0.75 mm). One covered via is 0.4 mm from it.
+
+**Antenna**
+
+- **Under it:** as before, nothing. The cut-out in the plane is now a window, because the
+  plane goes on under the strip: x 3.0 to 13.5 mm, y 20.6 to 23.8 mm (10.5 × 3.2 mm). It is a
+  rule area on all four copper layers that allows no track, via or plane copper, so DRC
+  checks it. Tried on a copy of the board: a track on each of the other three layers and a
+  via inside it gave four errors.
+- **Past it:** the pin pads of both connectors from 0.5 mm past the module's end, the
+  connectors themselves (4.25 mm tall; the antenna is 3.5 to 4.5 mm above the board), the
+  plane, and both cables. Expect less range than with the connectors on the side. How much is
+  not known: nothing was simulated,
+  and the dimensions of the antenna and its clearance on the module are from the 3D model
+  made for the renders, not from a drawing.
+- **The plane under the strip stays.** The connectors' GND pins and TVS1 need it, and with it
+  the bottom and power-layer copper of the strip lie behind ground as seen from the antenna.
+  A strip without plane would leave KL30, SIG and LIN as loose conductors next to it.
+- The first layout had J2 right under the antenna, so a connector at the antenna is not new.
+  The layout of the morning (§35) was the one with nothing there.
+
+**Silkscreen**
+
+- `WHEEL` and `CAR` on the top in the two margins beside the module, each starting at its
+  connector and reading away from it. The pin table on the bottom is unchanged. 20 of the 25
+  reference designators found room, as before.
+
+**Result**
+
+- 20.4 × 29.9 mm, 610 mm² (the layout of the morning: 573 mm², the first one: 423 mm²).
+  19 parts on the top besides the module, 8 on the bottom. 177 track segments (top 96, bottom
+  53, power layer 28), 27 vias of 0.6/0.3 mm (12 GND), the plane 452 mm².
+- The height is the same, about 10.4 mm.
+- ERC 0. DRC with all severities and schematic parity: 0 violations, 0 unconnected, 0 parity
+  issues. The check script: every part on its side and position, every pad's net as in
+  `netlist.py`, all tracks at 0°/45°/90°.
+- Compared with the board of the morning, object by object: J1, J2, K1, D1, TVS1, C4 and R5
+  moved; tracks changed on BYPASS_A, BYPASS_LED, GND, KL30, LIN_CAR, LIN_WHL, SIG and VBAT;
+  9 vias, the outline, the plane and the two connector names. The other 21 parts and their
+  tracks are where they were.
+- The schematic, the BOM (22 lines) and the module's footprint came out of the generators
+  unchanged. In the placement file J1 and J2 are now at 0° (they were at 90°), K1 at 270°,
+  C4 at 180°, and D1, TVS1 and R5 at 0°.
+
+**Open**
+
+- **Antenna range:** measure on the first board, with both plugs in and the cables attached.
+- **JLCPCB:** not quoted (§35). In the placement viewer look at J1 and J2 (pin 1 on the left
+  seen from the top, both opening to the board's end) and at K1, D1, TVS1, C4 and R5.
+- `build.ps1` was not run as a whole; its steps were run one by one. The top and bottom
+  renders are portrait now.
+
 ---
 
 ## Tooling notes
@@ -1409,13 +1525,19 @@ Things that cost time and are worth knowing before touching the generators again
   - To look at the schematic PDF as an image: PyMuPDF (`import fitz`) is installed and
     renders `render/adapter-v2_sch.pdf` to a PNG. Poppler is not installed.
 - **Rev C generators** (`hardware-v3/tools/`):
-  - Positions in `netlist.py` and `routes.py` are in the board frame: mm from the board's top
-    left corner, seen from the top. `gen_pcb.py pads` prints every pad in that frame.
+  - Positions in `netlist.py` and `routes.py` are in the board frame: mm from the module's
+    top left corner, seen from the top. The board starts 1.2 mm to the left of it (`BOARD_X0`).
+    `gen_pcb.py pads` prints every pad in that frame.
   - A part on the bottom is flipped first and then given its angle. Seen from the top, angle 0
     keeps pad 1 on the left, as for a top part. On the bottom the JST GH connectors faced the
-    USB end at 0 and the other end at 180. On the top, at 90, they face the right board edge.
-  - The top and bottom renders fit the board to the frame's height: for the board of
-    24.4 × 23.5 mm they are 1600 × 1400, and the angled views use zoom 0.8.
+    USB end at 0 and the other end at 180. On the top they face the right board edge at 90 and
+    the end away from the USB socket at 0.
+  - The top and bottom renders are 1200 × 1600 with zoom 0.9 for the board of 20.4 × 29.9 mm.
+    At zoom 1 the frame cuts off the USB socket, which sticks out past the board. The angled
+    views use zoom 0.8, the end view 1.8.
+  - A rule area from Python: a zone with `SetIsRuleArea(True)`, its layers in an `LSET` filled
+    with `AddLayer`, and the five `SetDoNotAllow…` switches. DRC reports what it catches as
+    "Items not allowed".
   - KiCad's position file gives a bottom part's angle as stored; `jlc_export.py` turns it
     into 180 − angle for JLCPCB, which looks at those parts from below.
   - `routes.py` writes most points out as numbers. After moving a part, run the build and

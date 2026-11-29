@@ -365,25 +365,28 @@ on rev A.
 Before ordering rev B, check the part orientations in JLCPCB's placement viewer again (D4 and
 TVS1 are turned 180° compared with rev A). A rev B board needs firmware build 8 or newer.
 
-### Hardware v3 (rev C): ESP32, the connectors beside the module
+### Hardware v3 (rev C): ESP32, the connectors at the far end
 
 [`hardware-v3/`](hardware-v3/) is the board for an ESP32 instead of the RP2040, so that the
 adapter can later talk to a phone over Wi-Fi or Bluetooth and take firmware updates that way.
-The board is a carrier of **24.4 × 23.5 mm**: as long as the module that sits on top of it, and
-6.4 mm wider for the two connectors, which stand beside the module on the same side. 59 % less
-area than rev A and 43 % less than rev B. Rev A and rev B are unchanged.
+The board is a carrier of **20.4 × 29.9 mm**. The module sits on top of it, and the two
+connectors stand past the module's far end on the same side, so both cables leave at the end
+opposite the USB socket. Side by side the connectors need 20.4 mm, which makes the board
+1.2 mm wider than the module on each side. 57 % less area than rev A and 40 % less than rev B.
+Rev A and rev B are unchanged.
 **There is no firmware for rev C yet** (§4), and it has not been ordered or built.
 
 The first rev C layout, of 24 November, had the module's own outline (18.0 × 23.5 mm) and both
-connectors underneath, one at each short end. On 29 November the connectors moved to the top.
-The circuit and the parts are the same.
+connectors underneath, one at each short end. On 29 November the connectors moved to the top:
+first into a strip along the module's right side (24.4 × 23.5 mm), then to the far end. The
+circuit and the parts are the same.
 
 | | Rev B ([`hardware-v2/`](hardware-v2/)) | Rev C ([`hardware-v3/`](hardware-v3/)) |
 |---|---|---|
-| Board | 48.2 × 21.0 mm, 2 layers | **24.4 × 23.5 mm**, 4 layers (GND plane and a power layer inside) |
+| Board | 48.2 × 21.0 mm, 2 layers | **20.4 × 29.9 mm**, 4 layers (GND plane and a power layer inside) |
 | Module | Waveshare RP2040-Zero, beside the parts | Waveshare **ESP32-S3-Zero**, over the parts |
-| Parts | All on the top | 19 on the top (17 under the module, the two connectors beside it), 8 on the bottom |
-| Connectors | On the top, side by side on the right edge | On the top, on the right edge with the USB socket pointing up: J1 at the USB end, J2 below it. Same pins |
+| Parts | All on the top | 19 on the top (17 under the module, the two connectors past its end), 8 on the bottom |
+| Connectors | On the top, side by side on the right edge | On the top, side by side at the end away from the USB socket and opening to that edge: with the USB socket pointing up, J2 on the left and J1 on the right. Same pins |
 | Supply | TPS7B8150 linear regulator, 5 V | LMR16006Y step-down converter, 4.6 V, through D5 |
 | Transceivers | TJA1021T/20, SO-8 | TJA1021TK/20, HVSON-8 (3 × 3 mm): the same chip |
 | Height | about 10 mm with the pin tails | about 10.4 mm: K1 underneath 2.1, board 1.6, gap 2.5, module 4.2 |
@@ -406,18 +409,20 @@ The circuit and the parts are the same.
 * **Top, under the module:** both transceivers (U2, U3), the step-down converter (U4, L1, D2,
   C1, C7, R2, R3), D5, R4, C5, the master pull-up R1 + D4 and the temperature sensor (TH1, R6,
   C8).
-* **Top, beside the module:** J1 and J2 in a strip of 6.4 mm along the module's right pin row,
-  both opening to the right board edge. The USB socket stays free, and nothing sits at the
-  antenna end. SIG and KL30 run straight from J1 to J2 on this side: SIG beside the module,
-  KL30 under the two connectors. GND goes from J1 to J2 through the plane, with two vias at
-  each connector.
-* **Bottom:** the bypass relay K1 with R5, D1, TVS1 and C4 under the connectors, and C2, C3
-  and C6 under the module. Each LIN half comes down through a via under its connector, goes to
-  K1, and passes between two module pins to its transceiver.
-* **Pin names:** `CAR` and `WHEEL` on the top between the connectors. The pins of both are
-  listed on the bottom. The two pin rows mirror each other: from the gap between the
-  connectors outwards SIG, KL30, LIN, GND. J2's pin 1, at its far end past GND, is not
-  connected (`NC` in the list).
+* **Top, past the module:** J2 and J1 side by side in a strip of 6.4 mm at the end away from
+  the USB socket, both opening to that board edge. Their pin pads start 0.5 mm past the
+  module's end. SIG and KL30 run straight from J2 to J1 on this side: SIG from pin pad to pin
+  pad, KL30 under the two connectors. GND goes from one connector to the other through the
+  plane, with two vias at each.
+* **Bottom:** under J1 the bypass relay K1 with R5 and C4, under J2 the supply input D1 and
+  TVS1, and C2, C3 and C6 under the module. The wheel half of LIN comes down through a via
+  under J2 and runs along the board's end to K1; the car half comes down beside K1. From K1
+  both go up into the board between the antenna window and the module's right pin row, to
+  their transceivers. VBAT takes the same way on the power layer.
+* **Pin names:** `WHEEL` and `CAR` on the top, in the 1.2 mm beside the module, each just
+  above its connector. The pins of both are listed on the bottom. The two pin rows mirror each
+  other: from the gap between the connectors outwards SIG, KL30, LIN, GND. J2's pin 1, at its
+  outer end past GND, is not connected (`NC` in the list).
 * **Supply:** a linear regulator would have to burn about 1 W: the ESP32 draws on the order
   of 100 mA with its radio on, and 340 mA in peaks. U4 is a 60 V, 0.6 A step-down converter at 2.1 MHz, set
   to 4.6 V by R2/R3 (0.765 V × (1 + 100k / 20k)). It feeds the module's 5V pin through D5; the
@@ -431,9 +436,13 @@ The circuit and the parts are the same.
 * **Protection:** D1 is now an RB160MM-60 (60 V, 1 A), the same part as D2. TVS1 is an SMF26A
   (200 W) instead of the SMAJ26A (400 W). The larger one did not fit the first rev C layout,
   and it was not put back when the diodes moved under the connectors.
-* **Antenna:** the module's antenna is at the end away from the USB socket. No part and no
-  copper is under it: the GND plane stops 2.9 mm short of that edge, and the other three
-  layers are empty there. J2 ends about 5 mm to the side of it. The phone only has to reach
+* **Antenna:** the module's antenna is at the end away from the USB socket, which is now also
+  the connector end. Under the antenna it is as before: a window of 10.5 × 3.2 mm has no part
+  and no copper on any of the four layers, and KiCad's rule check now rejects a track, a via
+  or plane copper there. Past the antenna there is now a lot: the connectors' pins start 0.5 mm from the module's end, the
+  connectors reach up to the antenna's height, the GND plane runs under them, and both cables
+  leave from there. Expect less range than with the connectors on the side. How much is not
+  known: it was not simulated, and there is no board to measure. The phone only has to reach
   it from under a metre; check the signal strength at bring-up.
 * **Temperature:** TH1, a 10 kΩ NTC thermistor, measures the board. It sits in the gap under
   the middle of the module, far from every outside surface. Its ground pad goes into the GND
@@ -505,6 +514,8 @@ Still open for rev C:
   C4 and R5 in their new places. Details: [`docs/ordering.md`](docs/ordering.md) §4.
 * **Not built.** The step-down converter is new in this project. Measure its output (4.6 V)
   and U4's temperature on the first board before the module goes on.
+* **Antenna range.** The connectors and both cables stand right past the module's antenna
+  (see above). Check the signal strength on the first board, with both plugs in.
 * No case.
 
 ### BOM
