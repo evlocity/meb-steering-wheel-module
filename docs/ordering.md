@@ -379,11 +379,14 @@ need a USB-UART plus software that generates LIN breaks; not worth it.
 
 ## 4. Rev C (the ESP32 board)
 
-[`hardware-v3/`](../hardware-v3/) (README §3) was **quoted at JLCPCB on 24 November 2026 with
-the temperature sensor and is in the cart, not ordered and not paid**. There is no firmware for
-it yet.
+[`hardware-v3/`](../hardware-v3/) (README §3) **changed on 29 November 2026: both connectors
+are now on the top beside the module, and the board is 24.4 × 23.5 mm. This layout has not
+been quoted.** The two quotes below, and the two items that were in the cart on 24 November,
+are the first layout with the connectors underneath: **don't order those.** Upload the files
+of 29 November and quote again. Nothing was ordered or paid when this file was last updated
+on 24 November. There is no firmware for the board yet.
 
-### Quote of 24 November 2026, board with the sensor (TH1, R6, C8)
+### Quote of 24 November 2026, first layout, board with the sensor (TH1, R6, C8)
 
 A new quote from the files of 24 November 00:05, same options as the quote of 23 November
 below, product description "DIY - HS Code 902300". **In the cart, not paid:** PCB
@@ -405,7 +408,8 @@ the account's default):
 With IOSS only the VAT is prepaid: per JLCPCB's note, EU customs duty and the Union
 Handling Fee are then collected from the recipient on delivery, plus carrier fees. The cart
 showed a $10.00 coupon, which the checkout applies in the payment step, so the amount to pay
-should come out $10 lower. Still to do: Continue to Submit Order, coupon, pay.
+should come out $10 lower. What was left to do then: Continue to Submit Order, coupon, pay.
+Since 29 November these two cart items are the wrong layout: leave them, or remove them.
 
 | Part | Contents | Price |
 |---|---|---|
@@ -473,17 +477,21 @@ Checks done on JLCPCB's side:
 
 ### What differs from the rev A order
 
-- **PCB:** 4 layers, 18.0 × 23.5 mm, 1.6 mm. The stackup in the board file is JLCPCB's
-  standard 4-layer build (JLC04161H-7628). Smallest track and gap 0.2 mm, vias 0.3 mm hole in
-  a 0.6 mm pad, copper 0.5 mm from the edge.
-- **Assembly on both sides:** 17 parts on the top, 10 on the bottom. Economic assembly did
-  one side only when rev A was quoted, so expect Standard assembly here.
+- **PCB:** 4 layers, 24.4 × 23.5 mm, 1.6 mm (the first layout: 18.0 × 23.5 mm). The stackup
+  in the board file is JLCPCB's standard 4-layer build (JLC04161H-7628). Smallest track and
+  gap 0.2 mm, vias 0.3 mm hole in a 0.6 mm pad, copper 0.5 mm from the edge.
+- **Assembly on both sides:** 19 parts on the top, 8 on the bottom (the first layout: 17 and
+  10). Economic assembly did one side only when rev A was quoted, so expect Standard assembly
+  here.
 - **Small board:** if the form asks for a panel or edge rails for assembly, let JLCPCB make
   the panel.
-- **Placement viewer:** checked on 23 November 2026 (see the quote above). After a board
-  change, look again at pin 1 of U2, U3, U4 and K1, the cathode of D1, D2, D4, D5 and TVS1,
-  and J1 and J2. Wrong ones are fixed in `JLC_ROT_OFFSET` in
-  `hardware-v3/tools/jlc_export.py`, not in JLCPCB's viewer.
+- **Placement viewer:** the first layout was checked on 23 November 2026 (see the quote
+  above). **The layout of 29 November has not been in the viewer.** J1 and J2 are on the top
+  now, at 90° in the placement file, and K1, D1, TVS1, C4 and R5 have new places and angles
+  on the bottom. Look at pin 1 of U2, U3, U4 and K1, the cathode of D1, D2, D4, D5 and TVS1,
+  and J1 and J2: both open toward the board edge beside them, with every pin on its pad.
+  Wrong ones are fixed in `JLC_ROT_OFFSET` in `hardware-v3/tools/jlc_export.py`, not in
+  JLCPCB's viewer.
 
 ### Assembled parts (LCSC), rev C
 
@@ -515,6 +523,6 @@ Checks done on JLCPCB's side:
   RP2040-Zero. The **ESP32-S3-Zero-M** comes with both 1×9 headers soldered on; the plain one
   needs two 1×9 male headers (2.54 mm) with the usual 2.5 mm plastic spacer.
 - Solder the module in from the top, pins down through the carrier, after JLCPCB's parts are
-  on. Two parts on the bottom sit about half a millimetre from a pin's solder pad (D1/TVS1 on
-  one side, R5 on the other): use a fine tip there.
-- Trim the pins under the board to about 2 mm. The connectors next to them are 4.25 mm tall.
+  on. On the bottom R5 sits 0.75 mm from the solder pad of the last pin of the right row, and
+  D1 and TVS1 about 1 mm from that row: use a fine tip there.
+- Trim the pins under the board to about 2 mm. K1 next to them is 2.1 mm tall.

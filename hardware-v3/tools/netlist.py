@@ -2,12 +2,14 @@
 and board placement. The LIN circuit is the one of v1/v2 (hardware/, hardware-v2/). Different: a
 Waveshare ESP32-S3-Zero instead of the RP2040-Zero, a step-down converter instead of the linear
 regulator (the ESP32's radio draws too much for that), smaller packages, a 4-layer board with parts
-on both sides. The board has the module's own outline, 18.0 x 23.5 mm, and sits under it."""
+on both sides. The board is as long as the module, 23.5 mm, and sits under it; a 6.4 mm strip beside
+the module's right pin row carries the two connectors on the top side."""
 
 # Board frame: x right, y down, origin at the top left corner of the board, seen from the top.
 # The module's USB-C end is at y = 0. ORIGIN is where that corner sits on the KiCad sheet.
 ORIGIN = (100.0, 100.0)
-BOARD_W, BOARD_H = 18.0, 23.5
+MODULE_W = 18.0                    # the module covers x 0..18; the connector strip is to its right
+BOARD_W, BOARD_H = 24.4, 23.5
 
 # ESP32-S3-Zero side pins: left column 1..9 (top->bottom), right column 10..18; TX and RX are
 # GP43 and GP44. The pads on the module's underside (GP14-GP18, GP38-GP42, GP45) are not used.
@@ -70,19 +72,20 @@ PARTS = {
            (215.9, 205.74, 0), (3.9, 2.3, 270, "F")),
     "R4": ("Device:R", "100k", R0402, {1: "INH_CAR", 2: "GND"},
            (106.68, 220.98, 0), (12.3, 11.3, 0, "F")),
+    # K1, R5, D1, TVS1 and C4 sit on the bottom of the connector strip, under J1 and J2.
     "K1": ("Relay_SolidState:CPC1117N", "CPC1117N", "Package_SO:SOP-4_3.8x4.1mm_P2.54mm",
            {1: "BYPASS_A", 2: "GND", 3: "LIN_WHL", 4: "LIN_CAR"},
-           (243.84, 99.06, 0), (11.125, 11.4, 180, "B")),
+           (243.84, 99.06, 0), (21.0, 18.2, 90, "B")),
     "D1": ("Device:D_Schottky", "RB160MM-60", SOD123F, {1: "VBAT", 2: "KL30"},
-           (55.88, 205.74, 0), (3.5, 14.3, 270, "B")),
+           (55.88, 205.74, 0), (19.2, 7.15, 90, "B")),
     "TVS1": ("Diode:SMF26A", "SMF26A", "Diode_SMD:D_SMF", {1: "VBAT", 2: "GND"},
-             (91.44, 213.36, 90), (3.5, 9.6, 90, "B")),
+             (91.44, 213.36, 90), (19.2, 11.95, 270, "B")),
     "D4": ("Diode:1N4148WS", "1N4148WS", "Diode_SMD:D_SOD-323", {1: "LIN_WHL", 2: "TERM"},
            (195.58, 160.02, 0), (6.6, 16.18, 180, "F")),
     "R1": ("Device:R", "1k", R0603, {1: "INH_WHL", 2: "TERM"},
            (170.18, 160.02, 90), (6.375, 17.9, 180, "F")),
     "R5": ("Device:R", "330", R0402, {1: "BYPASS_LED", 2: "BYPASS_A"},
-           (208.28, 96.52, 90), (15.0, 18.1, 90, "B")),
+           (208.28, 96.52, 90), (19.0, 22.6, 0, "B")),
     "C1": ("Device:C", "10u 50V", "Capacitor_SMD:C_1206_3216Metric", {1: "VBAT", 2: "GND"},
            (76.2, 213.36, 0), (6.6, 7.05, 270, "F")),
     "C2": ("Device:C", "100n", C0603, {1: "VBAT", 2: "GND"},
@@ -90,7 +93,7 @@ PARTS = {
     "C3": ("Device:C", "100n", C0603, {1: "VBAT", 2: "GND"},
            (170.18, 111.76, 0), (12.25, 15.55, 0, "B")),
     "C4": ("Device:C", "220p", C0603, {1: "LIN_CAR", 2: "GND"},
-           (185.42, 71.12, 0), (9.2, 7.25, 0, "B")),
+           (185.42, 71.12, 0), (23.2, 3.35, 90, "B")),
     "C5": ("Device:C", "1n", C0603, {1: "LIN_WHL", 2: "GND"},
            (185.42, 137.16, 0), (9.0, 15.405, 90, "F")),
     # Board temperature on GP2 (ADC1): 3V3 - R6 - TEMP - TH1 - GND, so hot reads low, where the ADC is
@@ -101,16 +104,17 @@ PARTS = {
            (40.64, 137.16, 0), (3.4, 10.2, 270, "F")),
     "C8": ("Device:C", "100n 16V", C0402, {1: "TEMP", 2: "GND"},
            (53.34, 157.48, 0), (8.0, 12.22, 270, "F")),
-    # JST GH (1.25 mm, latching), side entry, under the board at its two short ends; 4 vs 5 pins so
-    # the plugs can't be swapped. Same pins as on v1/v2: an existing harness fits.
+    # JST GH (1.25 mm, latching), side entry, on the top beside the module, both opening to the right
+    # edge. 4 vs 5 pins so the plugs can't be swapped. Same pins as on v1/v2: an existing harness fits.
+    # J2's LIN pin is level with the gap between module pins 16 and 17, where LIN_WHL crosses the row.
     "J1": ("Connector_Generic:Conn_01x04", "CAR (clock spring side)",
            "Connector_JST:JST_GH_SM04B-GHS-TB_1x04-1MP_P1.25mm_Horizontal",
            {1: "SIG", 2: "KL30", 3: "LIN_CAR", 4: "GND"},
-           (292.1, 63.5, 180), (7.75, 3.2, 0, "B")),
+           (292.1, 63.5, 180), (21.2, 4.75, 90, "F")),
     "J2": ("Connector_Generic:Conn_01x05", "WHEEL (J453 buttons)",
            "Connector_JST:JST_GH_SM05B-GHS-TB_1x05-1MP_P1.25mm_Horizontal",
            {2: "GND", 3: "LIN_WHL", 4: "KL30", 5: "SIG"},
-           (292.1, 127.0, 180), (8.375, 20.3, 180, "B")),
+           (292.1, 127.0, 180), (21.2, 18.1, 90, "F")),
 }
 
 # Nets that need a PWR_FLAG because only passive parts feed them.

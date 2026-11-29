@@ -112,18 +112,33 @@ def build(pad, netpads=()):
     cx, cy = pad("C3", 1)
     run("VBAT", [v_u3, (cx, v_u3[1] - (cx - 10.2)), (cx, cy)], layer="B", ch=0)
 
-    # --- LIN: straight between each connector and the relay on the bottom; each transceiver joins
-    # --- its half through a via next to its pin, the node capacitors sit on the lines.
-    lin = pad("J1", 3)[0]
-    run("LIN_CAR", [pad("J1", 3), pad("K1", 4)], layer="B")
-    run("LIN_WHL", [pad("K1", 3), pad("J2", 3)], layer="B")
-    for net, ref in (("LIN_CAR", "U2"), ("LIN_WHL", "U3")):
-        x, y = pad(ref, 6)
-        v = via(net, 10.09, y)
-        run(net, [(x, y), v])
-        run(net, [v, (lin, y)], layer="B")
-    cx, cy = pad("C4", 1)
-    run("LIN_CAR", [(lin, cy), (cx, cy)], layer="B")
+    # --- Connector strip, top. The pin rows mirror each other: SIG runs straight from J1 to J2 beside
+    # --- the module, KL30 under the connectors. GND and LIN go to vias under the connector bodies.
+    j1 = {n: pad("J1", n) for n in (1, 2, 3, 4)}
+    j2 = {n: pad("J2", n) for n in (2, 3, 4, 5)}
+    xs, xk, xv = 19.0, 20.7, 20.9
+    run("SIG", [j1[1], (xs, j1[1][1]), (xs, j2[5][1]), j2[5]], ch=0)
+    run("KL30", [j1[2], (xk, j1[2][1]), (xk, j2[4][1]), j2[4]], w=WP)
+    v_g1, v_g2 = via("GND", xv, j1[4][1]), via("GND", xv, j2[2][1])
+    run("GND", [j1[4], v_g1, via("GND", xv + 1.0, j1[4][1])], w=WP, ch=0)
+    run("GND", [j2[2], v_g2, via("GND", xv + 1.0, j2[2][1])], w=WP, ch=0)
+    v_lc, v_lw = via("LIN_CAR", xv, j1[3][1]), via("LIN_WHL", xv, j2[3][1])
+    run("LIN_CAR", [j1[3], v_lc])
+    run("LIN_WHL", [j2[3], v_lw])
+
+    # --- LIN, bottom. Each half goes from its via to the relay under J2 and, through a gap between
+    # --- two module pins, to the via beside its transceiver's LIN pin. C4 sits at J1's via.
+    u2v, u3v = via("LIN_CAR", 10.09, pad("U2", 6)[1]), via("LIN_WHL", 10.09, pad("U3", 6)[1])
+    run("LIN_CAR", [pad("U2", 6), u2v])
+    run("LIN_WHL", [pad("U3", 6), u3v])
+    k13, k14, c41 = pad("K1", 3), pad("K1", 4), pad("C4", 1)
+    yc, yw = v_lc[1], v_lw[1]
+    run("LIN_CAR", [c41, v_lc, (18.5, yc), (18.2, yc + 0.3), (18.2, 7.5), (17.8, 7.9), (15.6, 7.9), (14.7, 7.0),
+                    (10.9, 7.0), (u2v[0], 7.81), u2v], layer="B", ch=0)     # past C2 on its upper side
+    run("LIN_CAR", [(k14[0], yc), k14], layer="B")
+    run("LIN_WHL", [v_lw, (9.3, yw), (9.0, yw - 0.3), (9.0, u3v[1] + 1.09), u3v], layer="B", ch=0)
+    run("LIN_WHL", [(k13[0], yw), k13], layer="B")
+    run("GND", diag(pad("C4", 2), (xv + 1.0, j1[4][1]), first="d"), w=0.4, layer="B")
     # Wheel side, top: C5 sits on the line, then the master termination INH -> R1 -> D4 -> LIN.
     x, y = pad("U3", 6)
     run("LIN_WHL", [(10.09, y), pad("D4", 1)])
@@ -146,40 +161,23 @@ def build(pad, netpads=()):
     run("GND", [th2, v_mid], w=0.4)
     run("GND", diag(c82, v_mid))
 
-    # --- Pass-through, bottom: SIG and KL30 straight from J1 to J2. GND goes through the plane.
-    run("SIG", [pad("J1", 1), pad("J2", 5)], layer="B")
-    run("KL30", [pad("J1", 2), pad("J2", 4)], w=WP, layer="B")
-    # KL30 to D1: around the end of J2's SIG pin, under the connector.
-    x, y = pad("J2", 4)
-    d12 = pad("D1", 2)
-    xt = pad("J2", 5)[0] - 0.825
-    run("KL30", [(x, y), (x, y + 1.35), (xt, y + 1.35), (xt, d12[1] + (xt - d12[0])), d12], w=0.3, layer="B", ch=0)
-    # VBAT: D1 to the TVS, and up to the power layer.
-    t1, d11 = pad("TVS1", 1), pad("D1", 1)
-    run("VBAT", [t1, d11], w=WP, layer="B")
-    v_bat = via("VBAT", 4.9, 11.95)
-    run("VBAT", [(t1[0], 11.95), v_bat], w=WP, layer="B")
+    # --- Supply input, bottom of the strip: KL30 comes down at D1, VBAT goes up to the power layer
+    # --- between the connectors. GND of the bottom parts.
+    d11, d12, t1, t2 = pad("D1", 1), pad("D1", 2), pad("TVS1", 1), pad("TVS1", 2)
+    run("KL30", [via("KL30", xk, d12[1]), d12], w=WP, layer="B")
+    run("VBAT", [d11, t1], w=WP, layer="B")
+    v_bat = via("VBAT", 21.5, 11.1)                  # between the two connectors, clear of their names
+    ym = (d11[1] + t1[1]) / 2
+    run("VBAT", [(d11[0], ym), (v_bat[0] - (v_bat[1] - ym), ym), v_bat], w=WP, layer="B", ch=0)
+    run("GND", [t2, via("GND", 18.1, t2[1])], w=0.4, layer="B")
+    run("GND", diag(pad("K1", 2), v_g2), w=0.4, layer="B")
+    v_gl = via("GND", 5.2, 8.525)                    # C1, D2, R3 on top
 
-    # --- GND vias of the bottom parts.
-    j14, c42 = pad("J1", 4), pad("C4", 2)
-    v = via("GND", 10.35, 6.35)
-    run("GND", [j14, (j14[0], c42[1] - (c42[0] - j14[0])), c42], w=0.4, layer="B", ch=0)
-    run("GND", [(j14[0], v[1]), v], w=0.4, layer="B")
-    run("GND", [(j14[0], 4.5), via("GND", 10.45, 4.5)], w=0.4, layer="B")   # second via: the wheel's return current
-    x, y = pad("J2", 2)
-    run("GND", [(x, y), via("GND", x, y + 1.45), via("GND", x + 0.75, y + 1.45)], w=0.4, layer="B", ch=0)
-    x, y = pad("K1", 2)
-    run("GND", [(x, y), via("GND", x, y + 0.93)], w=0.4, layer="B")
-    v_gl = via("GND", 5.2, 8.525)                    # C1, D2, R3 on top; the TVS underneath
-    x, y = pad("TVS1", 2)
-    run("GND", [(x, y), (v_gl[0] - (v_gl[1] - y), y), v_gl], w=0.4, layer="B", ch=0)
-
-    # --- Bypass relay LED, bottom: up the right edge, past the module pins.
+    # --- Bypass relay LED, bottom: from the last module pin along the board's end to R5 and K1.
     p18, r51, r52, k11 = pad("U1", 18), pad("R5", 1), pad("R5", 2), pad("K1", 1)
-    xb = 15.35                                       # clear of the module pins and the WAKE_N vias
-    run("BYPASS_LED", [p18, (r51[0], p18[1]), r51], layer="B")
-    run("BYPASS_A", [r52, (r52[0], r52[1] - 0.29), (xb, r52[1] - 0.29 - (xb - r52[0])), (xb, k11[1], CH), k11],
-        layer="B", ch=0)
+    run("BYPASS_LED", [p18, (p18[0] + (r51[1] - p18[1]), r51[1]), r51], layer="B", ch=0)
+    xb = k11[0] - 0.67
+    run("BYPASS_A", [r52, (xb, r52[1]), (k11[0], r52[1] - 0.67), k11], layer="B", ch=0)
 
     # --- Step-down converter, top. The switching loop C1 - U4 - D2 stays on this side.
     vin, sw, boot, gnd, fb, shdn = (pad("U4", n) for n in (5, 6, 1, 2, 3, 4))
@@ -223,14 +221,18 @@ def build(pad, netpads=()):
     run("INH_CAR", [v_ia, (11.6, 10.35), (13.15, 10.35), (13.4, 10.1), (13.4, 3.95), (13.15, 3.7), (5.6, 3.7), v_ib],
         layer="P", ch=0)
 
-    # --- Power layer: VBAT tree and the +4V6 link.
-    run("VBAT", [v_bat, (4.3, 11.35), (4.3, 7.15), v_c1], w=WP, layer="P", ch=0)
-    run("VBAT", [v_bat, (v_u2[0] - (v_bat[1] - v_u2[1]), v_bat[1]), v_u2], w=WP, layer="P", ch=0)
-    run("VBAT", [v_bat, (4.9, 14.75), (4.9 + (v_u3[1] - 14.75), v_u3[1]), v_u3], w=WP, layer="P", ch=0)
+    # --- Power layer: VBAT tree and the +4V6 link. VBAT enters from the strip at the WAKE_N link and
+    # --- reaches C1 through U3's via; the three branches on the left meet at tee.
+    tee = (4.9, 11.95)
+    run("VBAT", [tee, (4.3, 11.35), (4.3, 7.15), v_c1], w=WP, layer="P", ch=0)
+    run("VBAT", [tee, (v_u2[0] - (tee[1] - v_u2[1]), tee[1]), v_u2], w=WP, layer="P", ch=0)
+    run("VBAT", [tee, (4.9, 14.75), (4.9 + (v_u3[1] - 14.75), v_u3[1]), v_u3], w=WP, layer="P", ch=0)
     wk2, wk3 = (pad("U2", 3)[0] + 0.75, pad("U2", 3)[1]), (pad("U3", 3)[0] + 0.75, pad("U3", 3)[1])
     run("VBAT", [v_u3, (v_u3[0] + 0.25, 17.3), (wk3[0] - (17.3 - wk3[1]), 17.3), wk3], w=0.4, layer="P", ch=0)
     run("VBAT", [wk3, wk2], w=0.4, layer="P")
-    yl = 5.45                                        # between J1's GND vias and C1's VBAT via
+    yg = 10.48                                       # the gap between module pins 13 and 14
+    run("VBAT", [v_bat, (v_bat[0] - (v_bat[1] - yg), yg), (wk2[0], yg)], w=0.4, layer="P", ch=0)
+    yl = 5.45                                        # above C1's VBAT via
     run("+4V6", [v_out, (v_out[0], yl - 0.4), (v_out[0] - 0.4, yl), (4.65, yl), (v_in[0], yl - (4.65 - v_in[0])), v_in],
         w=WP, layer="P", ch=0)
 

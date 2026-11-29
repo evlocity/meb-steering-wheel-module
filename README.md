@@ -365,24 +365,31 @@ on rev A.
 Before ordering rev B, check the part orientations in JLCPCB's placement viewer again (D4 and
 TVS1 are turned 180° compared with rev A). A rev B board needs firmware build 8 or newer.
 
-### Hardware v3 (rev C): ESP32, a board the size of the module
+### Hardware v3 (rev C): ESP32, the connectors beside the module
 
 [`hardware-v3/`](hardware-v3/) is the board for an ESP32 instead of the RP2040, so that the
 adapter can later talk to a phone over Wi-Fi or Bluetooth and take firmware updates that way.
-The board is a carrier of **18.0 × 23.5 mm**, the outline of the module that sits on top of it:
-70 % less area than rev A and 58 % less than rev B. Rev A and rev B are unchanged.
+The board is a carrier of **24.4 × 23.5 mm**: as long as the module that sits on top of it, and
+6.4 mm wider for the two connectors, which stand beside the module on the same side. 59 % less
+area than rev A and 43 % less than rev B. Rev A and rev B are unchanged.
 **There is no firmware for rev C yet** (§4), and it has not been ordered or built.
+
+The first rev C layout, of 24 November, had the module's own outline (18.0 × 23.5 mm) and both
+connectors underneath, one at each short end. On 29 November the connectors moved to the top.
+The circuit and the parts are the same.
 
 | | Rev B ([`hardware-v2/`](hardware-v2/)) | Rev C ([`hardware-v3/`](hardware-v3/)) |
 |---|---|---|
-| Board | 48.2 × 21.0 mm, 2 layers | **18.0 × 23.5 mm**, 4 layers (GND plane and a power layer inside) |
+| Board | 48.2 × 21.0 mm, 2 layers | **24.4 × 23.5 mm**, 4 layers (GND plane and a power layer inside) |
 | Module | Waveshare RP2040-Zero, beside the parts | Waveshare **ESP32-S3-Zero**, over the parts |
-| Parts | All on the top | 17 on the top under the module, 10 on the bottom |
-| Connectors | On the top, side by side on the right edge | On the bottom: J1 at the USB end, J2 at the other end. Same pins |
+| Parts | All on the top | 19 on the top (17 under the module, the two connectors beside it), 8 on the bottom |
+| Connectors | On the top, side by side on the right edge | On the top, on the right edge with the USB socket pointing up: J1 at the USB end, J2 below it. Same pins |
 | Supply | TPS7B8150 linear regulator, 5 V | LMR16006Y step-down converter, 4.6 V, through D5 |
 | Transceivers | TJA1021T/20, SO-8 | TJA1021TK/20, HVSON-8 (3 × 3 mm): the same chip |
-| Height | about 10 mm with the pin tails | about 12.6 mm: connectors 4.3, board 1.6, gap 2.5, module 4.2 |
+| Height | about 10 mm with the pin tails | about 10.4 mm: K1 underneath 2.1, board 1.6, gap 2.5, module 4.2 |
 | Assembly at JLCPCB | One side | Both sides. The module is still soldered by hand |
+
+![Rev C, top](hardware-v3/render/top.png)
 
 ![Rev C, bottom](hardware-v3/render/bottom.png)
 
@@ -399,12 +406,17 @@ The board is a carrier of **18.0 × 23.5 mm**, the outline of the module that si
 * **Top, under the module:** both transceivers (U2, U3), the step-down converter (U4, L1, D2,
   C1, C7, R2, R3), D5, R4, C5, the master pull-up R1 + D4 and the temperature sensor (TH1, R6,
   C8).
-* **Bottom:** J1 and J2, the bypass relay K1 with R5, D1, TVS1, C2, C3, C4 and C6. SIG and KL30
-  run straight from J1 to J2, and each LIN half straight from its connector to K1. GND goes
-  from J1 to J2 through the plane, with two vias at each connector.
-* **Pin names on the bottom:** `CAR` and `WHEEL` beside the connectors, and `SIG KL30 LIN GND`
-  across the four lines above J2. The lines run straight, so the names hold for J1 too. J2's
-  fifth pin, at the end past GND, is not connected.
+* **Top, beside the module:** J1 and J2 in a strip of 6.4 mm along the module's right pin row,
+  both opening to the right board edge. The USB socket stays free, and nothing sits at the
+  antenna end. SIG and KL30 run straight from J1 to J2 on this side: SIG beside the module,
+  KL30 under the two connectors. GND goes from J1 to J2 through the plane, with two vias at
+  each connector.
+* **Bottom:** the bypass relay K1 with R5, D1, TVS1 and C4 under the connectors, and C2, C3
+  and C6 under the module. Each LIN half comes down through a via under its connector, goes to
+  K1, and passes between two module pins to its transceiver.
+* **Pin names:** `CAR` and `WHEEL` on the top between the connectors. The pins of both are
+  listed on the bottom. The two pin rows mirror each other: from the gap between the
+  connectors outwards SIG, KL30, LIN, GND. J2's fifth pin, at its far end, is not connected.
 * **Supply:** a linear regulator would have to burn about 1 W: the ESP32 draws on the order
   of 100 mA with its radio on, and 340 mA in peaks. U4 is a 60 V, 0.6 A step-down converter at 2.1 MHz, set
   to 4.6 V by R2/R3 (0.765 V × (1 + 100k / 20k)). It feeds the module's 5V pin through D5; the
@@ -416,20 +428,20 @@ The board is a carrier of **18.0 × 23.5 mm**, the outline of the module that si
   USB socket, so a port that is switched *off* would still be fed with about 4 V: unplug USB
   before the computer goes off, or keep using the isolator.
 * **Protection:** D1 is now an RB160MM-60 (60 V, 1 A), the same part as D2. TVS1 is an SMF26A
-  (200 W) instead of the SMAJ26A (400 W): the larger one fits neither under the module (too
-  tall) nor on the bottom.
-* **Antenna:** the module's antenna is at the end over J2. The GND plane stops 2.9 mm short of
-  that edge, but the connector and its wires are still under it. The phone only has to reach
+  (200 W) instead of the SMAJ26A (400 W). The larger one did not fit the first rev C layout,
+  and it was not put back when the diodes moved under the connectors.
+* **Antenna:** the module's antenna is at the end away from the USB socket. No part and no
+  copper is under it: the GND plane stops 2.9 mm short of that edge, and the other three
+  layers are empty there. J2 ends about 5 mm to the side of it. The phone only has to reach
   it from under a metre; check the signal strength at bring-up.
-* **Temperature:** TH1, a 10 kΩ NTC thermistor, measures the board. It sits in the middle of
-  the top side, in the gap under the module: the point furthest from every outside surface,
-  right above K1 and under the module's middle. Its ground pad goes into the GND plane through
-  the via beside it, so it follows the board and not one part. With R6 (10k to the module's
-  3V3 pin) it makes a divider on GP2, filtered by C8: 1.65 V at 25 °C, 0.97 V at 50 °C,
-  0.42 V at 85 °C. Hot gives a low voltage, where the ESP32's ADC is at its best. The ESP32's
-  own sensor reads the chip itself, so the firmware gets both: the board and the processor.
-  Expect about ±2 °C (an estimate from the part tolerances). Below about −20 °C the voltage
-  gets too close to the 3.3 V rail for the ADC to measure.
+* **Temperature:** TH1, a 10 kΩ NTC thermistor, measures the board. It sits in the gap under
+  the middle of the module, far from every outside surface. Its ground pad goes into the GND
+  plane through the via beside it, so it follows the board and not one part. With R6 (10k to
+  the module's 3V3 pin) it makes a divider on GP2, filtered by C8: 1.65 V at 25 °C, 0.97 V at
+  50 °C, 0.42 V at 85 °C. Hot gives a low voltage, where the ESP32's ADC is at its best. The
+  ESP32's own sensor reads the chip itself, so the firmware gets both: the board and the
+  processor. Expect about ±2 °C (an estimate from the part tolerances). Below about −20 °C the
+  voltage gets too close to the 3.3 V rail for the ADC to measure.
 
 MCU pins (hardware type C). The seven LIN and bypass lines are on the module's right pin row,
 in the order of the parts they go to. None is a strapping pin or a UART0 pin, and all are
@@ -474,7 +486,7 @@ made for rev A or B fits.
 
 Checks: ERC 0 violations; DRC with all severities and schematic parity 0 violations and 0
 unconnected. A separate script compared every pad's net with `netlist.py` and found all tracks
-at 0°/45°/90° and 24 vias of 0.6/0.3 mm.
+at 0°/45°/90° and 27 vias of 0.6/0.3 mm.
 
 `hardware-v3\build.ps1` regenerates everything from [`tools/netlist.py`](hardware-v3/tools/netlist.py)
 (parts and positions) and [`tools/routes.py`](hardware-v3/tools/routes.py) (traces and vias), as
@@ -485,10 +497,11 @@ Still open for rev C:
 
 * **Firmware.** The firmware in this repository is for the RP2040. Rev C needs a port to the
   ESP32-S3 before it does anything. The port also has to read TH1.
-* **Ordering.** Quoted at JLCPCB on 24 November 2026 with the temperature sensor ($159.72
-  for 5 assembled, before shipping and VAT), not ordered yet. Pin 1 and every
-  cathode were checked in JLCPCB's placement viewer on both sides; U4's rotation offset was
-  wrong and is fixed in `jlc_export.py`. Details: [`docs/ordering.md`](docs/ordering.md) §4.
+* **Ordering.** This layout has not been quoted. The JLCPCB quote of 24 November 2026
+  ($159.72 for 5 assembled, before shipping and VAT) and the two items in the cart are for the
+  first layout, with the connectors underneath: don't order those. The new files need a new
+  quote, and a look in JLCPCB's placement viewer at J1 and J2 on the top and at K1, D1, TVS1,
+  C4 and R5 in their new places. Details: [`docs/ordering.md`](docs/ordering.md) §4.
 * **Not built.** The step-down converter is new in this project. Measure its output (4.6 V)
   and U4's temperature on the first board before the module goes on.
 * No case.

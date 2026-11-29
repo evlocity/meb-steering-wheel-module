@@ -14,7 +14,7 @@ import pcbnew
 sys.path.insert(0, os.path.dirname(__file__))
 from gen_sch import PROJECT, lib_symbol, uid  # noqa: E402
 from sexpr import find, find1  # noqa: E402
-from netlist import BOARD, ORIGIN, PARTS  # noqa: E402
+from netlist import BOARD, MODULE_W, ORIGIN, PARTS  # noqa: E402
 
 HW = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 PCB = os.path.join(HW, PROJECT + ".kicad_pcb")
@@ -219,7 +219,7 @@ def hull(boxes):
     return (min(o[0] for o in boxes), min(o[1] for o in boxes), max(o[2] for o in boxes), max(o[3] for o in boxes))
 
 
-# Left off the silkscreen: the module covers the whole top side, the connectors carry their names.
+# Left off the silkscreen: the module covers its part of the top side, the connectors carry their names.
 NO_REF = ("U1", "J1", "J2")
 
 
@@ -237,7 +237,7 @@ def place_refs(board):
                    if isinstance(d, pcbnew.PCB_TEXT) and d.GetLayer() == silk_layer]
         blocked += [bbox(t, 0.1) for t in board.GetTracks() if t.Type() == pcbnew.PCB_VIA_T]
         if not back:  # the module's two pin headers lie on the top side
-            blocked += [(0, 0, 2.8, h), (w - 2.8, 0, w, h)]
+            blocked += [(0, 0, 2.8, h), (MODULE_W - 2.8, 0, MODULE_W, h)]
         mine = []
         for fp in board.GetFootprints():
             blocked += [bbox(p, 0.1) for p in fp.Pads() if p.IsOnLayer(cu)]
@@ -292,18 +292,15 @@ def finish():
     # Top: only seen before the module goes on. Board name at the antenna end, where no parts are.
     for i, line in enumerate(("ID LIN light", "adapter rev C")):
         silk(board, line, 9.0, 21.3 + 1.2 * i)
-    # Bottom: connector names beside the connectors, the revision, and one legend for both
-    # connectors on the lines that run straight from one to the other.
-    silk(board, "CAR", 14.0, 1.5, size=1.0, back=True)
-    silk(board, "WHEEL", 14.2, 20.9, angle=90, back=True)
-    silk(board, "rev C", 14.3, 8.0, angle=90, back=True)
-    j2 = board.FindFootprintByReference("J2")
-    for pin, name in ((5, "SIG"), (4, "KL30"), (3, "LIN"), (2, "GND")):
-        pad = j2.FindPadByNumber(str(pin))
-        x, y_end = rel(pad.GetPosition())[0], bbox(pad)[1] - 0.25
-        label = silk(board, name, x, y_end, angle=90, back=True)
-        b = bbox(label)
-        label.SetPosition(pt(x, y_end - (b[3] - b[1]) / 2))  # each name ends just short of its pin
+    # The connector names between the two connectors: seen with the module and both plugs in place.
+    silk(board, "CAR", 22.4, 9.95)
+    silk(board, "WHEEL", 21.3, 12.25)
+    # Bottom: the pins of both connectors, on the part of this side that has no copper.
+    legend = ("J1 CAR", "1 SIG", "2 KL30", "3 LIN", "4 GND", "", "J2 WHEEL", "2 GND", "3 LIN", "4 KL30", "5 SIG",
+              "", "rev C")
+    for i, line in enumerate(legend):
+        if line:
+            silk(board, line, 5.65, 9.9 + 1.05 * i, back=True)
     place_refs(board)
     pcbnew.SaveBoard(PCB, board)
     print("finished")

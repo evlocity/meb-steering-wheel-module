@@ -38,9 +38,9 @@ python tools/jlc_export.py
 New-Item -ItemType Directory render -Force | Out-Null
 & $cli sch export pdf -o "render/${name}_sch.pdf" "$name.kicad_sch"
 $render = @('--quality', 'high', '--use-board-stackup-colors', "$name.kicad_pcb")
-& $cli pcb render -o render/top.png --side top --width 1200 --height 1400 @render
-& $cli pcb render -o render/bottom.png --side bottom --width 1200 --height 1400 @render
-& $cli pcb render -o render/iso.png --width 1600 --height 1200 --perspective --rotate '-55,0,30' --zoom 0.9 --background opaque @render
-& $cli pcb render -o render/iso-bottom.png --width 1600 --height 1200 --perspective --rotate '-125,0,30' --zoom 0.9 --background opaque @render
+& $cli pcb render -o render/top.png --side top --width 1600 --height 1400 @render
+& $cli pcb render -o render/bottom.png --side bottom --width 1600 --height 1400 @render
+& $cli pcb render -o render/iso.png --width 1600 --height 1200 --perspective --rotate '-55,0,30' --zoom 0.8 --background opaque @render
+& $cli pcb render -o render/iso-bottom.png --width 1600 --height 1200 --perspective --rotate '-125,0,30' --zoom 0.8 --background opaque @render
 & $cli pcb render -o render/side.png --width 1600 --height 700 --rotate '-90,0,0' --zoom 0.9 @render
 Remove-Item erc.rpt, drc.rpt -ErrorAction SilentlyContinue
