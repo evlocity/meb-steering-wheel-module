@@ -8,7 +8,9 @@ This guide describes rev A and rev B, the boards with the RP2040. Rev C (`hardwa
 the same way with a few other parts: an ESP32-S3-Zero module as the brain, a step-down
 converter (U4 with L1) instead of the 5 V regulator, and smaller packages on both sides of a
 board a little larger than the module, with the two connectors past its far end. It also has a temperature
-sensor (TH1) under the middle of the module. Its parts are listed in the README, §3.
+sensor (TH1) under the middle of the module. Its parts are listed in the README, §3. Rev D (`hardware-v4/`) is rev C with a second
+bus added: the car's two CAN wires go through the board as well, with a controller and a
+transceiver on each side and two more bypass relays (README §3).
 
 ## The problem
 

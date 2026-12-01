@@ -13,7 +13,9 @@ apply. The files to upload are `hardware-v2/fab/adapter-v2-gerbers.zip`,
 compared with rev A.
 
 **Rev C** ([`hardware-v3/`](../hardware-v3/), the ESP32 board) is a different order: other
-parts, 4 layers and parts on both sides. It is in [§4](#4-rev-c-the-esp32-board).
+parts, 4 layers and parts on both sides. It is in [§4](#4-rev-c-the-esp32-board). **Rev D**
+([`hardware-v4/`](../hardware-v4/), rev C with CAN FD) has not been quoted; what it changes
+for the order is in [§5](#5-rev-d-the-esp32-board-with-can-fd).
 
 ## Status on 8 November 2026
 
@@ -288,10 +290,48 @@ Avoid:
 About $35 from a VW dealer or VW parts shop. The adapter is spliced into this harness, not
 into the car's own wiring, so swapping the original back restores stock (README §3,
 "Harness"). The number is listed for the 2024–25 ID.4: **check it fits the ID.3 before
-ordering.** The J453 female connector itself (`5WA 972 705 A`) is hard to source.
-A plug-in board would need TE `2331710-1` (6-pin female header, NanoMQS 0.50) and a male
-plug to mate with it, which hasn't been found; the car's plugs seem to come only with a VW
-harness, not on their own (README §3, "Harness").
+ordering.** The J453 female connector itself (`5WA 972 705 A`) is hard to source. What a
+board that the car's plug goes straight into would need is in the next section.
+
+### Connectors for a plug-in board (checked 29 November 2026, nothing ordered)
+
+A board that the car's plug goes straight into would carry TE **`2331710-1`**: a 6-pin
+header with male pins, 1.65 mm pitch, right-angle SMD (README §3, "Harness"). The cable
+from the board to the buttons would need the plug that mates with that header.
+
+- **The header is not in stock at JLCPCB or LCSC.** LCSC has no listing. JLCPCB's parts
+  library has one entry, **C9900018968**, under `9-2331710-1`, TE's pilot-series number for
+  the same header: a consigned part (one that a customer sends in), stock 0, marked for
+  SMT assembly, Economic and Standard.
+- **JLCPCB can assemble it once it is in their warehouse.** That goes one of two ways:
+  - *Global Sourcing Parts:* JLCPCB buys it from a distributor and keeps it for the
+    assembly order. About 9–20 business days, no cancelling once paid, and a $20
+    inspection fee for each connector type. After payment JLCPCB reviews the part and
+    refunds it if it can't be assembled. **Not checked: whether Global Sourcing offers this
+    part.** That search needs the sign-in (Parts Manager → Order Parts → Global Sourcing
+    Parts).
+  - *Consignment:* buy it and ship it to JLCPCB's Hong Kong warehouse after registering it
+    with them. Handling fee 2 % of the declared value, at least $10 per shipment; import
+    duty and 13 % VAT are paid as a deposit and refunded once the parts are used in an
+    order.
+- **Where the header is for sale:** Mouser has 317 in stock at €5.00 each (€3.99 from 430,
+  €2.83 from 860). Digi-Key does not stock it: minimum 1,290 pieces, 18 weeks. TE's page
+  also shows stock at TTI ($3.19, minimum not checked). TE's drawing says tape and reel;
+  how Mouser packs single pieces was not checked. For parts that are not on tape, JLCPCB
+  charges a manual-handling fee of at most $0.078 each (parts with more than 5 pins).
+- **For a few boards it can also be soldered on by hand:** buy it at Mouser and leave it
+  out of JLCPCB's BOM. It has six SMD pins at 1.65 mm and two solder brackets. Not tried.
+- **The plug is not for sale.** TE's drawing of the header (2331710, rev A2) names the
+  mating receptacle housing: **`1-2332943-1`** / **`2332945-1`**. TE marks both "Restricted
+  product", with no documents and no distributors, and Mouser, Digi-Key, LCSC and JLCPCB
+  list neither. So the plug still has to be cut from a VW harness. Its crimp contacts were
+  not looked up.
+- **JLCPCB does not send loose parts along.** Parts bought through JLCPCB stay in its
+  parts library for assembly orders and are not shipped out on their own.
+- **Not the mate:** TE `2208338-1`, the 6-way NanoMQS plug that Mouser does stock, has a
+  1.8 mm pitch, and TE's page for it shows header `2208636-1`. TE's site files `2331710-1`
+  under NanoMQS 0.50, but its drawing calls the housing PicoMQS, and TE's public PicoMQS
+  plugs have a 1.27 mm pitch. Neither should be assumed to fit.
 
 ### USB isolator
 
@@ -381,10 +421,48 @@ need a USB-UART plus software that generates LIN breaks; not worth it.
 
 [`hardware-v3/`](../hardware-v3/) (README §3) **changed on 29 November 2026: both connectors
 are now on the top, past the module's end away from the USB socket, and the board is
-20.4 × 29.9 mm. This layout has not been quoted.** The two quotes below, and the two items
-that were in the cart on 24 November, are the first layout with the connectors underneath:
-**don't order those.** Upload the files of 29 November and quote again. Nothing was ordered or paid when this file was last updated
-on 24 November. There is no firmware for the board yet.
+20.4 × 29.9 mm. This layout was quoted the same day and is in the cart, not paid.** The two
+older quotes below are the first layout with the connectors underneath; their cart items are
+gone. Nothing was ordered or paid when this file was last updated on 29 November. There is
+no firmware for the board yet.
+
+### Quote of 29 November 2026, connectors at the far end
+
+A new quote from the files of 29 November (commit `d4b8544`), same options as the quote of
+24 November below. **In the cart, not paid:** PCB **Y6-14025446A** ($18.10) and Standard PCBA
+**SMT026112963439-14025446A** ($140.44). The cart was empty before: the two items of
+24 November were no longer in it. Checkout was not started.
+
+| Part | Contents | Price |
+|---|---|---|
+| PCB | 5 boards, 4 layers, 1.6 mm, blue, lead-free HASL, mark removed, 3-day build | $18.10 |
+| Standard PCBA | all 5 assembled, both sides, edge rails added by JLCPCB, 3-4 days | $140.44 |
+| **Total before shipping and VAT** | | **$158.54** |
+
+- $1.18 less than on 24 November, all of it in the parts: $35.96 for the 22 items (it was
+  $37.14). Setup $51.50, stencil $16.54, feeders loading $34.10, SMT $1.39, Confirm Parts
+  Placement $0.45 and packaging $0.50 as before. PCB: special offer $8.00, lead-free HASL
+  $5.10, blue $5.00.
+- Set by hand on the form: blue, LeadFree HASL, PCB Assembly on, Both Sides, Confirm Parts
+  Placement Yes with "Do not confirm automatically", and the product description
+  "Reserch\Education\DIY\Entertainment → DIY Hobby Circuit Board - HS Code 902300". Left as
+  the form gave them: Remove Mark, via covering Plugged, Standard assembly, 5 assembled, edge
+  rails added by JLCPCB (billed as 70.4 × 71.9 mm), no depanelling, and the pre-ticked
+  assembly terms box.
+- Shipping estimate on the form: DHL Express $23.21. Weight 479 g.
+- Checks: gerbers read as 4 layers, 29.9 × 20.4 mm. All 22 BOM lines matched their LCSC
+  numbers and were confirmed. Placement viewer, both sides:
+  - J1 and J2 sit on their pads at the end away from the USB socket, bodies towards the board
+    edge, pin 1 on the left seen from the top. `jlc_export.py` needed no change: the JST GH
+    parts need no angle offset on the top side either.
+  - K1's pin 1 is at the mark of its outline. The cathodes of D1 and TVS1 are at the closed
+    end of their outlines. C4 and R5 sit on their pads.
+  - U2, U3, U4, D2, D4 and D5 have the same lines in the placement file as on 24 November.
+    The pin 1 dots of U2, U3 and U4 are at the marks of their outlines.
+  - The inner layers were not looked at in JLCPCB's gerber viewer.
+- Left to do: tick both lines in the cart, check shipping (DHL Express (DDP), Netherlands)
+  and VAT, coupon, pay. Then approve the parts placement in the order history when JLCPCB
+  asks: the build waits for it.
 
 ### Quote of 24 November 2026, first layout, board with the sensor (TH1, R6, C8)
 
@@ -409,7 +487,7 @@ With IOSS only the VAT is prepaid: per JLCPCB's note, EU customs duty and the Un
 Handling Fee are then collected from the recipient on delivery, plus carrier fees. The cart
 showed a $10.00 coupon, which the checkout applies in the payment step, so the amount to pay
 should come out $10 lower. What was left to do then: Continue to Submit Order, coupon, pay.
-Since 29 November these two cart items are the wrong layout: leave them, or remove them.
+These two items are the first layout. On 29 November they were no longer in the cart.
 
 | Part | Contents | Price |
 |---|---|---|
@@ -485,12 +563,10 @@ Checks done on JLCPCB's side:
   here.
 - **Small board:** if the form asks for a panel or edge rails for assembly, let JLCPCB make
   the panel.
-- **Placement viewer:** the first layout was checked on 23 November 2026 (see the quote
-  above). **The layout of 29 November has not been in the viewer.** J1 and J2 are on the top
-  now, at 0° in the placement file, and K1, D1, TVS1, C4 and R5 have new places and angles
-  on the bottom. Look at pin 1 of U2, U3, U4 and K1, the cathode of D1, D2, D4, D5 and TVS1,
-  and J1 and J2: both open toward the board's end away from the USB socket, with every pin on
-  its pad.
+- **Placement viewer:** the layout of 29 November was checked that day, the first layout on
+  23 November (see the quotes above). After any change, look at pin 1 of U2, U3, U4 and K1,
+  the cathode of D1, D2, D4, D5 and TVS1, and J1 and J2: both open toward the board's end
+  away from the USB socket, with every pin on its pad.
   Wrong ones are fixed in `JLC_ROT_OFFSET` in `hardware-v3/tools/jlc_export.py`, not in
   JLCPCB's viewer.
 
@@ -527,3 +603,57 @@ Checks done on JLCPCB's side:
   on. On the bottom C4 sits 1.2 mm and R5 1.5 mm from the solder pad of the last pin of the
   right row: use a fine tip there.
 - Trim the pins under the board to about 2 mm. K1 next to them is 2.1 mm tall.
+
+## 5. Rev D (the ESP32 board with CAN FD)
+
+[`hardware-v4/`](../hardware-v4/) (README §3) has **not been quoted or ordered**. It replaces
+rev C's board, and the rev C quote of §4 is still in the cart: order one or the other. Rev D
+was drawn from the first rev C layout (18.0 × 23.5 mm, connectors underneath); "rev C" in this
+section means that layout and its quote.
+
+### What to upload
+
+- `hardware-v4/fab/adapter-v4-gerbers.zip`: the same set of layers as rev C, for a board of
+  20.0 × 32.3 mm.
+- `hardware-v4/fab/jlcpcb-bom.csv` and `hardware-v4/fab/jlcpcb-cpl.csv`.
+
+### What differs from the rev C order
+
+- **PCB:** 20.0 × 32.3 mm instead of 18.0 × 23.5 mm. The same 4-layer build and the same
+  smallest track, gap and via.
+- **Assembly:** 29 parts on the top and 15 on the bottom. JP1 and JP2 are solder jumpers,
+  two bare pads each: they are in neither file and stay open.
+- **BOM:** 27 lines, 14 basic and 13 extended (rev C: 22, 12 and 10).
+- **Placement viewer:** besides rev C's list, look at pin 1 of U5 and U7 (MCP2518FD), U6 and
+  U8 (TCAN3413), K2 and K3, and Y1, and at J1 and J2: both open toward their short edge, with
+  all six pins on their pads. The rotations of these parts in `jlc_export.py` come from
+  JLCPCB's footprint drawings and have not been seen in the viewer.
+- **Price, estimated, not quoted:** the new parts come to about $50 for five boards at the
+  prices below, and five more BOM lines to about $8 of feeder loading at the rate of the
+  rev C quote. That makes roughly $220 for five assembled boards before shipping and VAT,
+  against $159.72 for rev C. The larger board and the extra solder joints are not in that.
+
+### Assembled parts (LCSC), added to rev C's
+
+| Ref | Part | LCSC | Stock 24 Nov | Price 24 Nov |
+|---|---|---|---|---|
+| U5, U7 | Microchip MCP2518FDT-E/QBB (VDFN-14) | C621395 | 6,044 | $2.70, $2.27 from 10 |
+| U6, U8 | TI TCAN3413DRBR (VSON-8) | C22445415 | 11,683 | $1.57, $1.42 from 10 |
+| Y1 | YXC OT201640MJBA4SL, 40 MHz oscillator | C669085 | 2,584 | $0.67 |
+| K2, K3 | SUPSiC GAQY412RS (SOP-4) | C42463226 | 880 (790 to order) | $1.23, $1.03 from 10 |
+| J1, J2 | JST SM06B-GHS-TB(LF)(SN) | C133065 | 17,305 | $0.31 |
+| R8, R9 | 0402WGF2200TCE, 220 Ω | C25091 | basic | |
+| R11, R12 | 0402WGF1200TCE, 120 Ω | C25079 | basic | |
+| R10 | 0402WGF1003TCE, 100k | C25741 | basic | |
+| C9–C13 | CL05B104KO5NNNC, 100 nF 16 V 0402 | C1525 | basic | |
+
+All five extended parts are new to this project. J1 and J2 are the same part now, in place of
+the SM04B and SM05B of rev C. The relay has the smallest stock of the five.
+
+### Plugs
+
+- Two **6-way** JST GH plugs: **GHR-06V-S** housings with SSHL-002T-P0.2 crimps, or ready-made
+  6-way GH pigtails. Rev A to C use a 4-way and a 5-way plug.
+- Both plugs fit both connectors. Mark them `CAR` and `WHEEL` (README §3, rev D).
+- With only the four lines of rev C in use, positions 5 and 6 of the car plug and 1 and 2 of
+  the wheel plug stay empty.

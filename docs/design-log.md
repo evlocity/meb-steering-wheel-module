@@ -1,6 +1,6 @@
 # Design log (3–8 November 2026)
 
-Every design decision made while reviewing and laying out rev A, rev B and rev C, in order, with the reason
+Every design decision made while reviewing and laying out rev A, rev B, rev C and rev D, in order, with the reason
 behind it and the alternatives that were dropped. The [README](../README.md) describes the
 current design; this file explains how it got there. Ordering and parts sourcing are in
 [ordering.md](ordering.md).
@@ -1264,6 +1264,144 @@ For the adapter:
 - Whether the ID.3 does anything with `04`–`06`, and whether the ID's own buttons send the
   same stages. Probe mode with a long hold of View tests the first.
 
+## 34. Hardware v4 (rev D): CAN FD through the board (24 Nov)
+
+Requests, in this order: can the adapter tap the CAN bus too, mostly to read; what does CAN FD
+take; then a rev D, "a copy of rev C but with the CAN FD chip", that still works with no CAN
+wires connected and can also send and modify CAN FD messages. The board may grow a bit,
+preferably at the end away from the USB-C socket. Then: still two connectors, each with two
+more wires, 6-pin on both sides. Two questions went back, with these answers: 1–2 mm wider is
+fine, and split the bus into two channels.
+
+**One channel or two**
+
+- A node that only hangs on the bus can read and send. It cannot change a frame: the original
+  still reaches the other side. To modify, the adapter has to stand in the line as it does on
+  LIN: the bus is cut, each half gets a controller and a transceiver, and the firmware carries
+  frames across. That is the choice made.
+- Two normally closed relays (K2 in CAN-L, K3 in CAN-H) join the halves again when the board
+  has no power or GP1 is low, the idea of K1. Both controllers stay on their half, so with
+  the relays closed either one can sniff or send on the whole bus.
+
+**Parts**
+
+- **Controller: Microchip MCP2518FD**, VDFN-14 (3 × 4.5 mm), SPI. The ESP32-S3's own
+  controller does classic CAN only, and there is one of it. JLCPCB C621395, 6,044 in stock on
+  24 Nov, $2.70.
+- **Transceiver: TI TCAN3413**, VSON-8 (3 × 3 mm). It runs from 3.3 V alone; the board has no
+  5 V rail to feed a 5 V transceiver (the module's 5V pin carries 4.2 V from U4, or USB's
+  5 V). C22445415, 11,683 in stock, $1.57. Standby pin to GND: no module pin is left to drive
+  it, and asleep the board has no power anyway.
+- **Clock: one 40 MHz oscillator** (YXC OT201640MJBA4SL, 2.0 × 1.6 mm, C669085, 2,584 in
+  stock, $0.67) into both OSC1 pins, in place of a crystal and two capacitors per controller.
+  Its enable pin is tied to 3V3.
+- **Relays: SUPSiC GAQY412RS**, SOP-4, normally closed, 60 V, 250 mA, 2 Ω (C42463226, 880 in
+  stock, 790 to order, $1.23). 2 Ω suits a line with 60 Ω across it; K1's type has several
+  times that (its datasheet as remembered, not re-read). The listing gives no capacitance for
+  the open relay.
+- **LED resistors:** both anodes on GP1, each cathode through its own resistor to GND. 330 Ω,
+  K1's value, gives about 5 mA at best once the pin's own drop is counted. The datasheet of
+  the sister part GAQY412S recommends 5 mA or more (a search result's excerpt), and JLCPCB's
+  listing for this one says 7 mA. 220 Ω gives about 7 mA each, 15 mA from the pin.
+- **Termination:** 120 Ω and an open solder jumper per half (R11/JP1, R12/JP2), for the half
+  that loses its termination when the bus is split. 0402, so not made to survive a line
+  shorted to 12 V.
+- **Decoupling:** 100 nF at U5, U7, U6, U8 and Y1 (C9–C13). A bulk capacitor on the 3.3 V feed
+  was drawn and dropped for room. The feed is a 0.25–0.3 mm track on the inner layer, about
+  0.16 Ω to the far corner (calculated from its length).
+- **Connectors:** JST GH SM06B-GHS-TB on both sides (C133065, 17,305 in stock, $0.31), the
+  6-pin member of the family used so far. The lines keep rev C's order and add CAN-L and
+  CAN-H past GND.
+
+The pin numbers of the four new chips were compared with the symbols in JLCPCB's part
+library. MCP2518FD, TCAN3413 and the oscillator name their pins there and match. The relay's
+symbol only numbers them; pin 1 anode, pin 2 cathode is the pinout of the Panasonic AQY412
+this part copies. No datasheet PDF was opened for this.
+
+**Pins**
+
+- Rev C left seven pins free: GP1, GP3–GP6, TX, RX. The CAN part needs clock, data in, data
+  out, two chip selects, the relay line and an interrupt: seven, with one interrupt line for
+  both controllers. Their INT pins can be set to open drain, so they may share GP44.
+- TX and RX are the UART0 pins, which the LIN side avoided. TX is an output and became U5's
+  chip select: the boot ROM's text on it selects U5 while the clock stands still, which does
+  nothing. RX is an input and became the interrupt line.
+- GP3 is a strapping pin that is only read when an eFuse is set (as remembered from the
+  ESP32-S3 datasheet). It is the SPI clock; the controllers only listen on it.
+- U7's chip select (GP6) floats while the ESP32 starts, so it has a pull-up (R10). U5's (TX)
+  is high from reset on: the ESP32-S3 has its own pull-up on that pin then (its datasheet as
+  remembered). A pull-up of ours was drawn too and removed when its pad ended up 0.1 mm from
+  the chip-select via.
+
+**Board**
+
+- **Width, +2.0 mm.** A through-hole pin row on each long side leaves no way from one end of
+  the board to the other except between the rows, where rev C is full. The board got 1.2 mm
+  outside the right pin row first: the car's CAN pair runs there on the bottom, the lines
+  from TX and RX on the inner layer, and R5 with the bypass LED track on the top. Later
+  0.8 mm outside the left row as well, for the SPI lines to U5; inside the row the 3V3 and
+  relay lanes were in their way.
+- **Length, +8.8 mm at the wheel end.** U7, U8 and U5 sit on the top of the extension, Y1
+  under U5, and J2 moved out to the new end.
+- **Relays over the pass-through lines.** K2 and K3 are on the bottom between K1 and J2. SIG,
+  KL30 and LIN run under their bodies, between the pad rows. No via fits between those lines
+  and J2's pins, so everything for the wheel-side chips comes round the outside or on the
+  inner layer.
+- **6-pin J1** is 2.5 mm wider than the 4-pin one. C6, the 4.6 V via and J1's ground vias
+  stood there: C6 went to the bottom right under L1's output pad (the via is in the pad), C2
+  to the top, and the car's CAN lines leave between the module pins TX/RX and RX/GP13.
+- **Ground plane:** the whole board, with rev C's window under the antenna. The antenna is no
+  longer at the edge: the board, the plane and J2 go on past it. Range is the open point.
+
+**Routing**
+
+- Freerouting was tried once more, for the CAN part only, with rev C's tracks locked
+  (Freerouting 2.4.1, started from a script that exported the DSN and read the session back).
+  Several runs left 10 or 11 connections open, made necks of 0.187 mm and put vias on top of
+  each other. Its result served as a sketch of where lines could go. Every track is written
+  out in `routes.py`, as on rev B and C: 417 segments and 58 vias. The script is not kept.
+
+**Silkscreen and drawings**
+
+- Bottom: `CAR`, `rev D` and `WHEEL` in the strip beside the right pin row, `SIG` and `CH` at
+  the ends of each connector's pin row. A name on each of the six lines, as on rev C, found
+  no row free of pads and parts.
+- Top: `SIG KL30 LIN GND CL CH` on the extension, where the module does not cover it.
+- KiCad's VSON-8 puts its pin-1 triangle beside pin 1, which lands on C12's pad (U8) and on
+  U3's outline (U6). `gen_fp.py` writes a copy of that footprint with the triangle 0.7 mm
+  further along, outside the corner.
+- KiCad 10 ships no 3D model for four of the packages (HVSON-8, VSON-8, DFN-14 3 × 4.5, SO-4
+  4.4 × 3.9). `gen_3d.py` writes a plain body for each and `gen_pcb.py` uses them, so the
+  renders show the chips.
+- `gen_sch.py` now keeps each library symbol's text angle and justification. Before,
+  reference and value sat on top of each other on turned parts (on rev C's sheet too).
+
+**JLCPCB rotations**
+
+- From the footprint drawings in JLCPCB's part library: the VSON-8 and the DFN-14 are drawn a
+  quarter turn from KiCad's, like the HVSON-8 that was checked on rev C (offset 270). The
+  relay's SOP-4, the oscillator and the 6-pin connector are drawn as in KiCad (0). None of
+  these has been looked at in the placement viewer yet.
+
+**Result**
+
+- 47 footprints: 30 on the top besides the module, 16 on the bottom. 27 BOM lines: 14 basic,
+  13 extended. JLCPCB places 44 parts; the two solder jumpers are bare pads.
+- ERC 0. DRC with all severities and schematic parity: 0 violations, 0 unconnected, 0 parity
+  issues. The check script: every pad's net as in `netlist.py`, all tracks at 0°/45°/90°, 58
+  vias of 0.6/0.3 mm.
+
+**Open**
+
+- Nothing is built and there is no firmware (README §3, "Still open for rev D").
+- Crosstalk between the halves through the open relays cannot be calculated without the
+  relays' capacitance. For 100–200 pF and 25 ns edges it comes out at 0.2–0.5 V on a half
+  with 60 Ω across it and up to 0.8 V with 120 Ω (an estimate). A receiver has to see less
+  than 0.5 V to read "recessive" for certain. Measure it on the first board.
+- The two plugs are now the same and can be swapped (README). J2 on the top of the extension
+  would give both connectors the same pin number for the same line, so that a swap only
+  trades the car and wheel halves. That means laying out the extension again.
+
 ## 35. Rev C: the connectors to the top (29 Nov)
 
 Requests, in this order: the JST GH connectors on the same side as the ESP board instead of
@@ -1355,6 +1493,7 @@ board, with the USB socket pointing up.
 - **JLCPCB:** the quote of 24 November and the two items in the cart are the first layout.
   This one needs a new quote. In the placement viewer look at J1 and J2 (now on the top, at
   90°) and at K1, D1, TVS1, C4 and R5.
+- **Rev D** (§34) was drawn from the first layout and still has its connectors underneath.
 - `build.ps1` was not run as a whole this time; its steps were run one by one (tooling
   notes), with the render sizes it now has.
 - The range with the connectors beside the antenna end: check at bring-up, as before.
@@ -1470,8 +1609,11 @@ the USB port? Then do that; the board may get slightly larger.
 **Open**
 
 - **Antenna range:** measure on the first board, with both plugs in and the cables attached.
-- **JLCPCB:** not quoted (§35). In the placement viewer look at J1 and J2 (pin 1 on the left
-  seen from the top, both opening to the board's end) and at K1, D1, TVS1, C4 and R5.
+- **JLCPCB:** quoted the same evening and saved to the cart, not paid: $158.54 for 5
+  assembled boards before shipping and VAT. In the placement viewer J1 and J2 (pin 1 on the
+  left seen from the top, both opening to the board's end), K1, D1, TVS1, C4 and R5 are
+  right; the placement file needed no change. Details in [ordering.md §4](ordering.md).
+- **Rev D** (§34) still has its connectors underneath.
 - `build.ps1` was not run as a whole; its steps were run one by one. The top and bottom
   renders are portrait now.
 
@@ -1553,9 +1695,29 @@ Things that cost time and are worth knowing before touching the generators again
   - Two builds of the same sources give gerbers that differ as text: KiCad saves items in the
     order of their new UUIDs, which renumbers the apertures. Compare the boards instead
     (parts, pads, tracks, vias, zone area).
+- **Rev D generators** (`hardware-v4/tools/`), on top of rev C's:
+  - The board frame's origin is still the module's top left corner, so the board starts at
+    x = −0.8 (`BOARD_X0` in `netlist.py`) and rev C's coordinates still hold.
+  - A footprint whose graphics are changed on the board gives a DRC warning ("does not match
+    copy in library"). A changed 3D model does not. So the moved pin-1 mark is a project
+    footprint (`gen_fp.py`), and the plain 3D bodies are swapped in by `gen_pcb.py`.
+  - In a schematic file a field's angle counts from its symbol: a field stored at 0° on a
+    symbol turned 90° is drawn upright. Copying angle and justification from the library
+    symbol gives KiCad's own look.
+  - JLCPCB's footprint and symbol of a part can be read as JSON in the browser, at
+    `https://easyeda.com/api/products/<LCSC number>/components?version=6.4.19.5`. The pad
+    positions give the rotation offset before the placement viewer does, and the pin names
+    check a pinout. Nine requests in a row were answered with 403 for a while; one every few
+    seconds is fine.
+  - Freerouting on a board with tracks already laid: lock them (`type protect` in the DSN),
+    make the plane layer a power layer and pull the routing boundary in, since the DSN only
+    knows the copper clearance and not the 0.5 mm to the edge. It still counted finished nets
+    as unrouted in its log.
 - **Firmware build:** Ninja once missed a changed `lin.h`; touch the sources to force a
   rebuild if a header change doesn't seem to take effect.
 - **JLCPCB rotations:** the placement file needed +270° for SOIC-8 and SOP-4 parts (and
   180° for the SOT-23 BAT54C before it was removed); `jlc_export.py` applies these. The
   JST GH connectors and U4 (WSON-6) need no offset. Always check pin 1 and cathode marks in
-  JLCPCB's placement viewer after uploading.
+  JLCPCB's placement viewer after uploading. Rev C and rev D: +270° for HVSON-8, SOT-23-6
+  and SOP-4 (checked in the viewer), and for VSON-8 and DFN-14 (from the footprint drawings
+  only, §34).

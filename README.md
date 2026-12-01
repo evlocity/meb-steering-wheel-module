@@ -24,8 +24,8 @@ More documentation:
 * [`docs/ordering.md`](docs/ordering.md): the JLCPCB order, where every other part comes
   from, what is still needed, and test equipment.
 * [`docs/design-log.md`](docs/design-log.md): how rev A, the smaller rev B board and the ESP32
-  board rev C got here, with the reason for each design decision, the alternatives that were
-  dropped, and tooling notes.
+  boards rev C and rev D got here, with the reason for each design decision, the alternatives
+  that were dropped, and tooling notes.
 * [`docs/feature-ideas.md`](docs/feature-ideas.md): features to add later (wheel temperature,
   long-press remaps, …), partly from comparing with waldo22's MQB-to-MEB translator.
 
@@ -507,21 +507,178 @@ Still open for rev C:
 
 * **Firmware.** The firmware in this repository is for the RP2040. Rev C needs a port to the
   ESP32-S3 before it does anything. The port also has to read TH1.
-* **Ordering.** This layout has not been quoted. The JLCPCB quote of 24 November 2026
-  ($159.72 for 5 assembled, before shipping and VAT) and the two items in the cart are for the
-  first layout, with the connectors underneath: don't order those. The new files need a new
-  quote, and a look in JLCPCB's placement viewer at J1 and J2 on the top and at K1, D1, TVS1,
-  C4 and R5 in their new places. Details: [`docs/ordering.md`](docs/ordering.md) §4.
+* **Ordering.** Quoted at JLCPCB on 29 November 2026: $158.54 for 5 assembled boards, before
+  shipping and VAT. The two items are in the cart, not paid. J1, J2, K1, D1, TVS1, C4 and R5
+  were checked in JLCPCB's placement viewer in their new places. Details:
+  [`docs/ordering.md`](docs/ordering.md) §4.
 * **Not built.** The step-down converter is new in this project. Measure its output (4.6 V)
   and U4's temperature on the first board before the module goes on.
 * **Antenna range.** The connectors and both cables stand right past the module's antenna
   (see above). Check the signal strength on the first board, with both plugs in.
 * No case.
 
+### Hardware v4 (rev D): rev C with CAN FD on both sides
+
+[`hardware-v4/`](hardware-v4/) is rev C with a CAN FD part added. The car's CAN-L and CAN-H go
+through the board the way LIN does, so the adapter can listen on that bus, send on it, or
+stand between the car and the wheel and change what passes. **Both connectors are 6-pin**: the
+four lines of rev C, then CAN-L and CAN-H. The board is **20.0 × 32.3 mm**: 2 mm wider than
+rev C and 8.8 mm longer at the wheel end, the end away from the USB-C socket. The LIN part,
+the supply and the temperature sensor are rev C's. **Rev D has not been ordered or built, and
+there is no firmware for it** (§4).
+
+Rev D was drawn from the first rev C layout, the one of 24 November with both connectors
+underneath (18.0 × 23.5 mm). Where this section compares with rev C, it means that layout, not
+the one above with the connectors on the top.
+
+| | Rev C ([`hardware-v3/`](hardware-v3/)) | Rev D ([`hardware-v4/`](hardware-v4/)) |
+|---|---|---|
+| Board | 18.0 × 23.5 mm, 4 layers | **20.0 × 32.3 mm**, 4 layers |
+| Connectors | J1 4-pin, J2 5-pin | J1 and J2 **6-pin** (JST GH SM06B) |
+| CAN | none | CAN FD, one channel per side: 2 controllers, 2 transceivers, 2 bypass relays |
+| Parts | 17 on the top, 10 on the bottom | 30 on the top, 16 on the bottom |
+| Free module pins | GP1, GP3–GP6, TX, RX | none |
+| Vias | 24 | 58 |
+
+![Rev D, seen from the wheel end](hardware-v4/render/iso.png)
+
+![Rev D, bottom](hardware-v4/render/bottom.png)
+
+* **How CAN goes through:** pins 5 and 6 of J1 are the car's CAN-L and CAN-H, the same two
+  lines on J2 are the wheel's. K2 (CAN-L) and K3 (CAN-H) are normally closed relays between
+  the two halves, the idea of K1 on LIN: with the board off, asleep, or GP1 low, car and wheel
+  are one bus, with 2 Ω in each line. GP1 high opens both relays. Each half then has its own
+  controller and transceiver (U5/U6 on the car side, U7/U8 on the wheel side), and what goes
+  from one half to the other is up to the firmware.
+* **Listening and sending without splitting:** both controllers stay connected to their half
+  while the relays are closed. Either one can then sniff the joined bus or send on it.
+* **Without CAN wires:** the CAN part only hangs on the module's 3V3 pin and GND. With nothing
+  on pins 5 and 6 the transceivers see a quiet bus, and LIN, the supply and the bypass work as
+  on rev C. The plugs are 6-way either way; two positions stay empty.
+* **MQB buttons:** the thread's rule that the CAN pins must stay off an MQB button set, or the
+  horn sounds (§1), holds here too. With K2 and K3 closed, J2's CAN pins are the car's bus.
+  For an MQB set leave J2 pins 1 and 2 empty: J1's two CAN pins alone make the adapter a node
+  on the car's bus.
+* **Controllers and transceivers:** the ESP32-S3's own CAN controller does classic CAN only,
+  so CAN FD needs outside controllers. U5 and U7 are Microchip MCP2518FD (CAN 2.0 and CAN FD,
+  up to 8 Mbit/s), both on one SPI bus with a chip select each and one 40 MHz oscillator (Y1).
+  U6 and U8 are TI TCAN3413 transceivers, which run from 3.3 V alone. Their standby pins are
+  tied to GND: they always listen, and whether the board sends is up to the controllers.
+* **Termination:** each half has a 120 Ω resistor behind an open solder jumper: R11/JP1 for
+  the car half on the bottom, R12/JP2 for the wheel half on the top. A blob of solder across
+  a jumper connects its resistor. Both are open as delivered, so a bus that has its
+  termination keeps it unchanged. Once the relays split the bus, each half needs a termination
+  of its own; close the jumper on a half that would be left without one.
+* **Pin names:** on the bottom `CAR` and `WHEEL` are in the strip beside the pin row, each at
+  its end of the board, and `SIG` and `CH` mark the first and the last line at each connector.
+  On the top, on the part the module leaves free: `SIG KL30 LIN GND CL CH`, the six lines from
+  left to right as seen from that side. They run straight through, so it holds for J1 and J2.
+* **The two plugs are the same now.** On rev C the 4-way and the 5-way plug could not be
+  swapped. Here both fit both connectors, and J2 counts the other way round (its pin 1 is
+  CAN-H). A swapped pair puts every wire on a wrong line: nothing works, and the car's CAN-L
+  sits on the board's supply input, which disturbs the car's bus for as long as it is plugged
+  in. Mark the plugs.
+* **Layout:** K2 and K3 sit on the bottom across SIG, KL30 and LIN, which run on between
+  their pad rows. The car's CAN pair leaves J1 between the module's pins, runs down a 1.2 mm
+  strip outside the right pin row and comes back in below the last pin; the chip select from
+  TX and the interrupt line to RX use the same strip on the inner layer. The SPI lines to U5
+  go down a 0.8 mm strip outside the left pin row. U6 is under the module's end; U5, U7 and
+  U8 are on the top of the extension, Y1 under U5. From rev C, C6 moved to the bottom (under
+  L1's output pad), and C2 and R5 to the top.
+* **Supply:** the CAN part takes its 3.3 V from the module's 3V3 pin. From the parts' listed
+  figures: about 170 mA when both transceivers drive a dominant bit with the relays open
+  (2 × 55 mA, 2 × 20 mA for the controllers, 4 mA for Y1, 2 × 7 mA for the relay LEDs), and a
+  few tens of mA on a quiet bus. With the ESP32's 340 mA radio peaks that stays under the
+  module regulator's 800 mA and U4's 0.6 A. Not measured.
+
+MCU pins (hardware type D). The right pin row is rev C's. The left row and the two UART0 pins
+carry the CAN part, so no pin is free:
+
+| Line | ESP32-S3-Zero pin |
+|---|---|
+| U2 TXD / SLP_N / RXD (car side LIN) | GP13 / GP12 / GP11 |
+| U3 TXD / SLP_N / RXD (wheel side LIN) | GP10 / GP9 / GP8 |
+| K1 LED through R5 (LIN bypass) | GP7 |
+| K2 and K3 LEDs (CAN bypass): high = car and wheel CAN split | GP1 |
+| TH1 board temperature (analog) | GP2 (ADC1 channel 1) |
+| SPI clock / data to the controllers (SDI) / data from them (SDO) | GP3 / GP4 / GP5 |
+| Chip select of U7 (wheel side), with pull-up R10 | GP6 |
+| Chip select of U5 (car side) | TX (GP43) |
+| Interrupt of both controllers, active low | RX (GP44) |
+
+What the firmware has to respect on this board:
+
+* **No console on UART0.** TX is a chip select and RX the interrupt input, so logging goes
+  over USB only. The boot ROM's start-up text on TX only toggles U5's chip select while the
+  clock line is idle. TX has no pull-up of ours: it is high from reset on.
+* **One interrupt line for two controllers.** Set both INT pins to open drain (`IOCON.INTOD`)
+  before enabling any interrupt, switch on the ESP32's pull-up on GP44, and ask both
+  controllers which one it was.
+* **GP1 low = bypass.** The pin is high-impedance while the ESP32 starts, so the bus is
+  joined until the firmware decides otherwise. Open the relays only once both controllers
+  forward frames. The two LEDs take about 15 mA together: set the pin's drive strength up.
+* The controllers' CLKO and GPIO0/GPIO1 pins are not connected. As the MCP2518FD datasheet is
+  remembered (check it): CLKO puts out a tenth of the clock by default, and
+  `IOCON.SOF` switches it to the quiet start-of-frame signal; GPIO0 and GPIO1 start as inputs
+  and are better made outputs.
+
+Connector pins of rev D, with the car's 6-pin button connector (table under "Harness"):
+
+| Line | J1 CAR | J2 WHEEL | Car connector |
+|---|---|---|---|
+| SIG | 1 | 6 | 6 |
+| KL30a | 2 | 5 | 2 |
+| LIN | 3 (car half) | 4 (wheel half) | 3 |
+| GND | 4 | 3 | 1 |
+| CAN-L | 5 (car half) | 2 (wheel half) | 4 |
+| CAN-H | 6 (car half) | 1 (wheel half) | 5 |
+
+Parts added to rev C's:
+
+| Ref | Part | Notes |
+|---|---|---|
+| U5, U7 | Microchip **MCP2518FDT-E/QBB** (VDFN-14, 3 × 4.5 mm) | CAN FD controller with SPI. U5 car side, U7 wheel side. LCSC C621395. |
+| U6, U8 | TI **TCAN3413DRBR** (VSON-8, 3 × 3 mm) | 3.3 V CAN FD transceiver. LCSC C22445415. |
+| Y1 | YXC OT201640MJBA4SL (2.0 × 1.6 mm) | 40 MHz oscillator, ±10 ppm, into both controllers. LCSC C669085. |
+| K2, K3 | SUPSiC **GAQY412RS** (SOP-4) | Normally closed, 60 V, 250 mA, 2 Ω. One per CAN line. LCSC C42463226. |
+| R8, R9 | 220 Ω (0402) | Relay LEDs, about 7 mA each, the forward current in the relay's listing. LCSC C25091. |
+| R10 | 100k (0402) | Pull-up on U7's chip select. LCSC C25741. |
+| R11, R12 | 120 Ω (0402) | Termination, behind JP1 and JP2. LCSC C25079. |
+| JP1, JP2 | Solder jumper, two pads | Open. Not a part: nothing to place. |
+| C9–C13 | 100 nF 16 V (0402) | Decoupling of U5, U7, U6, U8 and Y1. LCSC C1525. |
+| J1, J2 | JST **GH SM06B-GHS-TB** (1×6, LCSC C133065) | Mating plug: **GHR-06V-S** housing + SSHL-002T-P0.2 crimps, or a 6-way GH pigtail. |
+
+Checks: ERC 0 violations; DRC with all severities and schematic parity 0 violations, 0
+unconnected and 0 parity issues. A separate script compared every pad's net with `netlist.py`
+(47 footprints) and found all tracks at 0°/45°/90° and 58 vias of 0.6/0.3 mm.
+
+`hardware-v4\build.ps1` works as on rev C. Every trace is written out in
+[`tools/routes.py`](hardware-v4/tools/routes.py); an autorouter was tried for the CAN part and
+not kept ([design log §34](docs/design-log.md)).
+
+Still open for rev D:
+
+* **Firmware.** The ESP32 port that rev C needs, and on top of it a driver for two MCP2518FD
+  on one SPI bus and whatever should happen with the frames.
+* **Not known: what is on those two wires.** Bit rates, and whether the car uses CAN FD
+  there at all, have not been measured. The MCP2518FD handles classic CAN and CAN FD.
+* **Crosstalk with the relays open.** An open relay still couples its two sides through its
+  capacitance, which the part's listing does not give. On the first board, look at one half
+  with a scope while the other carries traffic, with both halves terminated.
+* **Placement at JLCPCB.** The rotations of U5–U8, K2, K3, Y1 and the 6-pin connectors in
+  `jlc_export.py` come from JLCPCB's footprint drawings. They have not been seen in the
+  placement viewer: check pin 1 of each when ordering.
+* **Antenna.** The board now goes on for 8.8 mm past the module's antenna, with the ground
+  plane, parts and J2 on it. Check the signal strength at bring-up.
+* **Termination resistors** are 0402 (1/16 W): fine for signals, but a CAN line shorted to
+  12 V with its jumper closed overloads one.
+* **Not quoted.** From the part prices of 24 November, about $10 more per board than rev C
+  in parts, and five more part types to set up. Details: [`docs/ordering.md`](docs/ordering.md) §5.
+
 ### BOM
 
-The parts and connector pins below are the same for rev A and rev B; rev C's parts are in the
-section above. The MCU pins differ: see the table under "Connector pins".
+The parts and connector pins below are the same for rev A and rev B; rev C's and rev D's
+parts are in the sections above. The MCU pins differ: see the table under "Connector pins".
 
 | Ref | Part | Notes |
 |---|---|---|
@@ -624,14 +781,23 @@ openscad -o adapter_case_lid.stl -D 'part="lid"' adapter_case.scad
 ### Harness (reversible)
 
 The female J453 connector (`5WA 972 705 A`) is hard to source (waldo22, p6). waldo22
-has since found the board-side connector (p12): TE **`2331710-1`**, a 6-pin female
-header (NanoMQS 0.50, 1.65 mm pitch, right-angle SMD), the one on the car side of his
-board ([MQB_to_MEB_button_LIN_translator](https://github.com/waldo22/MQB_to_MEB_button_LIN_translator)
-README). The male plug that mates with it hasn't been found: the car's plugs seem to
-come only with a VW harness, not on their own. So a plug-in version of this board is
-possible later. For now, buy a spare airbag / MFSW harness
-**`14A 971 584`** (~$35) and splice the adapter into that. That part number is listed
-for the 2024–25 ID.4, so check it for an ID.3 before ordering:
+has since found the board-side connector (p12): TE **`2331710-1`**, a 6-pin header with
+male pins (1.65 mm pitch, right-angle SMD; TE lists it under NanoMQS 0.50), the one on the
+car side of his board
+([MQB_to_MEB_button_LIN_translator](https://github.com/waldo22/MQB_to_MEB_button_LIN_translator)
+README). The car's plug goes straight into it. TE's drawing of the header names the plug
+that mates with it, which a cable from the board to the buttons would need: receptacle
+housing **`1-2332943-1`** / **`2332945-1`**. TE marks both as restricted products, and
+Mouser, Digi-Key and LCSC do not list them (29 November 2026), so that plug still comes
+only with a VW harness. The 6-way NanoMQS plug that Mouser does stock (`2208338-1`, 1.8 mm
+pitch) is for another header. JLCPCB does not stock the header, but can assemble it once
+it is bought through their Global Sourcing or sent in
+([`docs/ordering.md`](docs/ordering.md) §2). So a plug-in version of this board is possible
+later for the car's plug; the cable to the buttons would still be cut from a VW harness.
+
+For now, buy a spare airbag / MFSW harness **`14A 971 584`** (~$35) and splice the adapter
+into that. That part number is listed for the 2024–25 ID.4, so check it for an ID.3 before
+ordering:
 
 * Cut the harness and splice a GH pigtail onto each half (solder + heat-shrink; the
   harness wires are thicker than GH's 26 AWG): clock-spring side to a 4-way plug for
@@ -642,7 +808,9 @@ for the 2024–25 ID.4, so check it for an ID.3 before ordering:
   backlight doesn't; `lin swapped` (§4) fixes that in firmware on a type A board.
 * **CAN-L/CAN-H** (pins 4/5): de-pin and insulate on the button side, as the thread
   already requires. Insulate the cut ends on the car side too, each on its own: they
-  are still on the car's live CAN bus.
+  are still on the car's live CAN bus. On rev D the car-side ends go to J1 pins 5 and 6
+  instead (two 6-way plugs, pin table in the rev D section of §3); the button side of an MQB
+  set stays insulated there too.
 
 Swapping the original harness back restores stock.
 
@@ -688,8 +856,9 @@ measurement ([post #157](https://www.vwidtalk.com/posts/343586/)).
 
 ## 4. Firmware
 
-[`firmware/`](firmware/): Pico SDK (C), RP2040. It runs on rev A and rev B. Rev C has an
-ESP32-S3 and needs a port of this firmware, which has not been written.
+[`firmware/`](firmware/): Pico SDK (C), RP2040. It runs on rev A and rev B. Rev C and rev D
+have an ESP32-S3 and need a port of this firmware, which has not been written. Rev D's CAN
+part needs a driver of its own on top of that (§3, rev D).
 
 | File | Role |
 |---|---|
@@ -1170,7 +1339,7 @@ All bench steps: 12 V supply, USB through the isolator (see §3), wiring as in �
   would still be lit (waldo22 saw `00 7E 00 3F`), the MQB buttons go dark: raise
   `backlight min`. Values above `0x64` (bench: `0x7E`) are clamped to full. If step 3
   shows byte 0 never moves with the setting, the brightness comes over CAN and the
-  adapter would need a CAN listener to follow it.
+  adapter would need a CAN listener to follow it (rev D has the hardware for one).
 * The ID's byte 2 bit 7 (`0x64` vs `0xE4`) is most likely "wheel heating on" (see
   `2026-03-19-waldo22-capture2.txt` above). The firmware always sends `0xFF`, so the bit is always set.
   Check on the bench whether it changes anything on the MQB buttons (a heat
